@@ -1,0 +1,27 @@
+[package]
+name = "velocity-engine"
+description = "VELOCITY segmented, adaptive, resumable HTTP transfer engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+velocity-core.workspace = true
+velocity-network.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+velocity-bench-server.workspace = true
+velocity-fixtures.workspace = true
+tracing-subscriber.workspace = true

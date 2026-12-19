@@ -1,0 +1,17 @@
+[package]
+name = "velocity-network"
+description = "HTTP client construction, SSRF/network policy and resource inspection."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+velocity-core.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+url.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

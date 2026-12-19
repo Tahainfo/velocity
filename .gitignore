@@ -1,0 +1,11 @@
+/target
+**/target
+node_modules
+dist
+*.velocity.part
+*.velocity.json
+/benchmarks/scratch
+.DS_Store
+*.log
+apps/desktop/src-tauri/binaries/*
+!apps/desktop/src-tauri/binaries/README.md

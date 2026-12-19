@@ -1,0 +1,22 @@
+[package]
+name = "velocity-bench-server"
+description = "Controlled HTTP server for VELOCITY tests and benchmarks: range support, throttling, latency and fault injection."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "velocity-bench-server"
+path = "src/main.rs"
+
+[dependencies]
+velocity-fixtures.workspace = true
+tokio.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+rand.workspace = true
+url.workspace = true
+clap.workspace = true

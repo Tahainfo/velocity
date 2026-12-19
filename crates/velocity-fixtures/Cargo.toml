@@ -1,0 +1,10 @@
+[package]
+name = "velocity-fixtures"
+description = "Deterministic, range-addressable test content shared by the benchmark server and tests."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sha2.workspace = true
+hex.workspace = true
