@@ -35,13 +35,21 @@ impl Resolve for PolicyResolver {
         let policy = self.policy.clone();
         Box::pin(async move {
             let host = name.as_str().to_string();
-            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            let allowed: Vec<SocketAddr> =
-                addrs.iter().copied().filter(|a| policy.check_ip(a.ip()).is_ok()).collect();
+            let addrs: Vec<SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            let allowed: Vec<SocketAddr> = addrs
+                .iter()
+                .copied()
+                .filter(|a| policy.check_ip(a.ip()).is_ok())
+                .collect();
             if allowed.is_empty() {
                 let e: Box<dyn StdError + Send + Sync> = Box::new(PolicyViolation(format!(
                     "{host} resolves only to non-public addresses ({})",
-                    addrs.iter().map(|a| a.ip().to_string()).collect::<Vec<_>>().join(", ")
+                    addrs
+                        .iter()
+                        .map(|a| a.ip().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )));
                 return Err(e);
             }
@@ -69,7 +77,9 @@ pub fn build_client(cfg: &ClientConfig) -> Result<reqwest::Client, VelocityError
         .pool_max_idle_per_host(cfg.pool_max_idle_per_host)
         .tcp_nodelay(true)
         .redirect(redirect)
-        .dns_resolver(Arc::new(PolicyResolver { policy: cfg.policy.clone() }))
+        .dns_resolver(Arc::new(PolicyResolver {
+            policy: cfg.policy.clone(),
+        }))
         .build()
         .map_err(|e| VelocityError::Other(format!("cannot build http client: {e}")))
 }
@@ -87,7 +97,10 @@ pub fn map_reqwest_error(e: reqwest::Error) -> VelocityError {
     if e.is_timeout() {
         VelocityError::Timeout(e.to_string())
     } else if let Some(status) = e.status() {
-        VelocityError::HttpStatus { status: status.as_u16(), retry_after_ms: None }
+        VelocityError::HttpStatus {
+            status: status.as_u16(),
+            retry_after_ms: None,
+        }
     } else {
         VelocityError::Network(format_chain(&e))
     }

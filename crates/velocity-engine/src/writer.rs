@@ -36,7 +36,8 @@ impl WriterHandle {
                         Msg::Data { offset, data } => {
                             if failed.is_none() {
                                 match write_all_at(&file, &data, offset) {
-                                    Ok(()) => written.insert(ByteRange::new(offset, offset + data.len() as u64)),
+                                    Ok(()) => written
+                                        .insert(ByteRange::new(offset, offset + data.len() as u64)),
                                     Err(e) => failed = Some(e),
                                 }
                             }
@@ -56,18 +57,27 @@ impl WriterHandle {
                 }
             })
             .expect("spawn writer thread");
-        Self { tx, join: Some(join) }
+        Self {
+            tx,
+            join: Some(join),
+        }
     }
 
     pub async fn sync(&self) -> io::Result<RangeSet> {
         let (tx, rx) = oneshot::channel();
-        self.tx.send(Msg::Sync(tx)).await.map_err(|_| io::Error::other("writer gone"))?;
+        self.tx
+            .send(Msg::Sync(tx))
+            .await
+            .map_err(|_| io::Error::other("writer gone"))?;
         rx.await.map_err(|_| io::Error::other("writer gone"))?
     }
 
     pub async fn finish(mut self) -> io::Result<RangeSet> {
         let (tx, rx) = oneshot::channel();
-        self.tx.send(Msg::Finish(tx)).await.map_err(|_| io::Error::other("writer gone"))?;
+        self.tx
+            .send(Msg::Finish(tx))
+            .await
+            .map_err(|_| io::Error::other("writer gone"))?;
         let r = rx.await.map_err(|_| io::Error::other("writer gone"))?;
         if let Some(j) = self.join.take() {
             let _ = tokio::task::spawn_blocking(move || j.join()).await;
@@ -87,7 +97,12 @@ pub fn write_all_at(file: &File, mut buf: &[u8], mut offset: u64) -> io::Result<
     use std::os::windows::fs::FileExt;
     while !buf.is_empty() {
         match file.seek_write(buf, offset) {
-            Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "failed to write whole buffer")),
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "failed to write whole buffer",
+                ))
+            }
             Ok(n) => {
                 buf = &buf[n..];
                 offset += n as u64;

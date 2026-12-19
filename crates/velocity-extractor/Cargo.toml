@@ -1,7 +1,20 @@
 [package]
 name = "velocity-extractor"
+description = "Managed yt-dlp provider: discovery, metadata, format selection, progress, cancellation, error classification."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+velocity-core.workspace = true
+velocity-network.workspace = true
+velocity-media.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+velocity-bench-server.workspace = true

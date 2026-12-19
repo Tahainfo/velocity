@@ -23,7 +23,9 @@ pub struct PolicyViolation(pub String);
 
 impl NetworkPolicy {
     pub fn permissive_local() -> Self {
-        Self { allow_private: true }
+        Self {
+            allow_private: true,
+        }
     }
 
     pub fn check_url(&self, url: &Url) -> Result<(), PolicyViolation> {
@@ -32,7 +34,9 @@ impl NetworkPolicy {
             s => return Err(PolicyViolation(format!("scheme '{s}' is not allowed"))),
         }
         if !url.username().is_empty() || url.password().is_some() {
-            return Err(PolicyViolation("credentials embedded in URL are not allowed".into()));
+            return Err(PolicyViolation(
+                "credentials embedded in URL are not allowed".into(),
+            ));
         }
         match url.host() {
             None => Err(PolicyViolation("url has no host".into())),
@@ -52,7 +56,9 @@ impl NetworkPolicy {
         if self.allow_private || is_public(ip) {
             Ok(())
         } else {
-            Err(PolicyViolation(format!("address {ip} is not a public internet address")))
+            Err(PolicyViolation(format!(
+                "address {ip} is not a public internet address"
+            )))
         }
     }
 
@@ -99,7 +105,8 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         || (s[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
         || (s[0] & 0xffc0) == 0xfe80 // link local fe80::/10
         || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
-        || (s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0)) // ipv4-compatible
+        || (s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0))
+    // ipv4-compatible
 }
 
 #[cfg(test)]
@@ -130,7 +137,11 @@ mod tests {
         ] {
             assert!(p.parse_and_check(bad).is_err(), "should block {bad}");
         }
-        for ok in ["https://example.com/file.zip", "http://93.184.216.34/", "https://[2606:4700::1111]/"] {
+        for ok in [
+            "https://example.com/file.zip",
+            "http://93.184.216.34/",
+            "https://[2606:4700::1111]/",
+        ] {
             assert!(p.parse_and_check(ok).is_ok(), "should allow {ok}");
         }
     }
@@ -146,7 +157,11 @@ mod tests {
 
     #[test]
     fn permissive_allows_local() {
-        assert!(NetworkPolicy::permissive_local().parse_and_check("http://127.0.0.1:9000/x").is_ok());
-        assert!(NetworkPolicy::permissive_local().parse_and_check("file:///x").is_err());
+        assert!(NetworkPolicy::permissive_local()
+            .parse_and_check("http://127.0.0.1:9000/x")
+            .is_ok());
+        assert!(NetworkPolicy::permissive_local()
+            .parse_and_check("file:///x")
+            .is_err());
     }
 }

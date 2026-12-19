@@ -16,8 +16,14 @@ use velocity_core::{
     RemoteInfo, VelocityError,
 };
 
-pub async fn inspect(client: &Client, policy: &NetworkPolicy, url: &str) -> Result<RemoteInfo, VelocityError> {
-    let parsed = policy.parse_and_check(url).map_err(|v| VelocityError::Blocked(v.0))?;
+pub async fn inspect(
+    client: &Client,
+    policy: &NetworkPolicy,
+    url: &str,
+) -> Result<RemoteInfo, VelocityError> {
+    let parsed = policy
+        .parse_and_check(url)
+        .map_err(|v| VelocityError::Blocked(v.0))?;
     let resp = client
         .get(parsed.clone())
         .header(header::RANGE, "bytes=0-0")
@@ -45,11 +51,17 @@ pub fn status_error(resp: &Response) -> VelocityError {
         .get(header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
         .and_then(parse_retry_after);
-    VelocityError::HttpStatus { status: resp.status().as_u16(), retry_after_ms }
+    VelocityError::HttpStatus {
+        status: resp.status().as_u16(),
+        retry_after_ms,
+    }
 }
 
 fn header_str(resp: &Response, name: header::HeaderName) -> Option<String> {
-    resp.headers().get(name).and_then(|v| v.to_str().ok()).map(|s| s.to_string())
+    resp.headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string())
 }
 
 /// Parse `bytes a-b/total`. Returns (start, end_inclusive, total).
@@ -78,7 +90,9 @@ fn info_from_probe(resp: Response) -> Result<RemoteInfo, VelocityError> {
             let (a, _b, total) = parse_content_range(&cr)
                 .ok_or_else(|| VelocityError::Protocol(format!("bad Content-Range '{cr}'")))?;
             if a != 0 {
-                return Err(VelocityError::Protocol(format!("probe asked for 0-0, got '{cr}'")));
+                return Err(VelocityError::Protocol(format!(
+                    "probe asked for 0-0, got '{cr}'"
+                )));
             }
             (total, total.is_some())
         }
@@ -108,7 +122,10 @@ mod tests {
 
     #[test]
     fn content_range_parsing() {
-        assert_eq!(parse_content_range("bytes 0-0/1234"), Some((0, 0, Some(1234))));
+        assert_eq!(
+            parse_content_range("bytes 0-0/1234"),
+            Some((0, 0, Some(1234)))
+        );
         assert_eq!(parse_content_range("bytes 10-19/*"), Some((10, 19, None)));
         assert_eq!(parse_content_range("bytes 10-9/100"), None);
         assert_eq!(parse_content_range("bytes 0-100/100"), None);

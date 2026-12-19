@@ -1,7 +1,17 @@
 [package]
 name = "velocity-storage"
+description = "SQLite (WAL) persistence for downloads, checkpoints, queue, history, settings, host profiles and benchmark runs."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+velocity-core.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -19,7 +19,10 @@ pub enum VelocityError {
     #[error("blocked by network policy: {0}")]
     Blocked(String),
     #[error("http status {status}")]
-    HttpStatus { status: u16, retry_after_ms: Option<u64> },
+    HttpStatus {
+        status: u16,
+        retry_after_ms: Option<u64>,
+    },
     #[error("network error: {0}")]
     Network(String),
     #[error("timed out: {0}")]
@@ -86,6 +89,9 @@ mod tests {
         assert_eq!(classify_status(404), ErrorClass::Permanent);
         assert_eq!(classify_status(403), ErrorClass::Permanent);
         assert_eq!(VelocityError::Cancelled.class(), ErrorClass::Permanent);
-        assert_eq!(VelocityError::Network("x".into()).class(), ErrorClass::Transient);
+        assert_eq!(
+            VelocityError::Network("x".into()).class(),
+            ErrorClass::Transient
+        );
     }
 }

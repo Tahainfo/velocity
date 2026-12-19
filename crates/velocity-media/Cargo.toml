@@ -1,7 +1,22 @@
 [package]
 name = "velocity-media"
+description = "FFmpeg/FFprobe process management and native HLS fragment downloading."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+velocity-core.workspace = true
+velocity-network.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+velocity-bench-server.workspace = true

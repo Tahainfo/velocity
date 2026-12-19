@@ -22,7 +22,10 @@ impl DownloadState {
     }
 
     pub fn is_active(self) -> bool {
-        matches!(self, Self::Inspecting | Self::Downloading | Self::Processing | Self::Verifying)
+        matches!(
+            self,
+            Self::Inspecting | Self::Downloading | Self::Processing | Self::Verifying
+        )
     }
 
     /// Whether moving from `self` to `next` is a legal transition.
@@ -34,7 +37,10 @@ impl DownloadState {
         match self {
             Queued => matches!(next, Inspecting | Downloading | Paused | Cancelled | Failed),
             Inspecting => matches!(next, Downloading | Paused | Failed | Cancelled | Queued),
-            Downloading => matches!(next, Paused | Processing | Verifying | Failed | Cancelled | Queued),
+            Downloading => matches!(
+                next,
+                Paused | Processing | Verifying | Failed | Cancelled | Queued
+            ),
             Paused => matches!(next, Queued | Inspecting | Downloading | Cancelled | Failed),
             Processing => matches!(next, Verifying | Completed | Failed | Cancelled),
             Verifying => matches!(next, Completed | Failed),
@@ -79,8 +85,17 @@ mod tests {
     use proptest::prelude::*;
     use DownloadState::*;
 
-    const ALL: [DownloadState; 9] =
-        [Queued, Inspecting, Downloading, Paused, Processing, Verifying, Completed, Failed, Cancelled];
+    const ALL: [DownloadState; 9] = [
+        Queued,
+        Inspecting,
+        Downloading,
+        Paused,
+        Processing,
+        Verifying,
+        Completed,
+        Failed,
+        Cancelled,
+    ];
 
     #[test]
     fn terminal_states_are_sinks() {

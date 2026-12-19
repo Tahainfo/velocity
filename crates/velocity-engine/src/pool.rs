@@ -42,10 +42,19 @@ impl WorkPool {
     pub fn claim(&mut self, worker: u64) -> Option<ByteRange> {
         debug_assert!(!self.active.contains_key(&worker));
         if let Some(r) = self.pending.pop_front() {
-            self.active.insert(worker, Active { pos: r.start, end: r.end });
+            self.active.insert(
+                worker,
+                Active {
+                    pos: r.start,
+                    end: r.end,
+                },
+            );
             return Some(r);
         }
-        let (&victim, a) = self.active.iter().max_by_key(|(_, a)| a.end.saturating_sub(a.pos))?;
+        let (&victim, a) = self
+            .active
+            .iter()
+            .max_by_key(|(_, a)| a.end.saturating_sub(a.pos))?;
         let remaining = a.end.saturating_sub(a.pos);
         if a.end == u64::MAX || remaining < self.min_split.saturating_mul(2) {
             return None;
@@ -57,7 +66,13 @@ impl WorkPool {
         }
         let stolen = ByteRange::new(mid, a.end);
         self.active.get_mut(&victim).unwrap().end = mid;
-        self.active.insert(worker, Active { pos: stolen.start, end: stolen.end });
+        self.active.insert(
+            worker,
+            Active {
+                pos: stolen.start,
+                end: stolen.end,
+            },
+        );
         self.steals += 1;
         Some(stolen)
     }
@@ -69,7 +84,10 @@ impl WorkPool {
     /// Record that the worker handed bytes up to `pos` to the writer.
     /// Returns the (possibly shrunk) end of its range.
     pub fn advance(&mut self, worker: u64, pos: u64) -> u64 {
-        let a = self.active.get_mut(&worker).expect("advance on unknown worker");
+        let a = self
+            .active
+            .get_mut(&worker)
+            .expect("advance on unknown worker");
         debug_assert!(pos >= a.pos && pos <= a.end);
         a.pos = pos;
         a.end
@@ -105,7 +123,11 @@ impl WorkPool {
 
     pub fn remaining(&self) -> u64 {
         self.pending.iter().map(|r| r.len()).sum::<u64>()
-            + self.active.values().map(|a| a.end.saturating_sub(a.pos)).sum::<u64>()
+            + self
+                .active
+                .values()
+                .map(|a| a.end.saturating_sub(a.pos))
+                .sum::<u64>()
     }
 
     pub fn is_done(&self) -> bool {

@@ -12,7 +12,10 @@ async fn main() -> std::io::Result<()> {
     let args = Args::parse();
     let s = velocity_bench_server::spawn(args.addr).await?;
     println!("velocity-bench-server listening on http://{}", s.addr);
-    println!("try: curl -o /dev/null {}", s.url("/file/104857600?rate=5000000"));
+    println!(
+        "try: curl -o /dev/null {}",
+        s.url("/file/104857600?rate=5000000")
+    );
     tokio::signal::ctrl_c().await?;
     Ok(())
 }

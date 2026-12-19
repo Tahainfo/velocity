@@ -55,7 +55,11 @@ pub struct Bucket {
 
 impl Bucket {
     pub fn new(rate: f64) -> Self {
-        Self { rate, burst: (rate * 0.05).max(64.0 * 1024.0), tat: Mutex::new(Instant::now()) }
+        Self {
+            rate,
+            burst: (rate * 0.05).max(64.0 * 1024.0),
+            tat: Mutex::new(Instant::now()),
+        }
     }
     pub async fn take(&self, n: usize) {
         let wait = {
@@ -95,6 +99,8 @@ pub struct Stats {
 #[derive(Default)]
 pub struct ServerState {
     pub stats: Stats,
+    /// Root for `GET /static/<path>` (fixtures such as HLS playlists).
+    pub static_root: Option<std::path::PathBuf>,
     pools: Mutex<HashMap<String, Arc<PoolState>>>,
 }
 
@@ -102,7 +108,10 @@ impl ServerState {
     fn pool(&self, name: &str, rate: Option<f64>) -> Arc<PoolState> {
         let mut m = self.pools.lock().unwrap();
         let p = m.entry(name.to_string()).or_insert_with(|| {
-            Arc::new(PoolState { bucket: rate.map(|r| Arc::new(Bucket::new(r))), ..Default::default() })
+            Arc::new(PoolState {
+                bucket: rate.map(|r| Arc::new(Bucket::new(r))),
+                ..Default::default()
+            })
         });
         p.clone()
     }
@@ -124,10 +133,18 @@ impl ServerState {
 
     pub fn reset(&self) {
         let s = &self.stats;
-        for a in [&s.requests, &s.range_requests, &s.bytes_sent, &s.rejected_429, &s.errors_500, &s.cuts] {
+        for a in [
+            &s.requests,
+            &s.range_requests,
+            &s.bytes_sent,
+            &s.rejected_429,
+            &s.errors_500,
+            &s.cuts,
+        ] {
             a.store(0, Relaxed);
         }
-        s.max_active_bodies.store(s.active_bodies.load(Relaxed), Relaxed);
+        s.max_active_bodies
+            .store(s.active_bodies.load(Relaxed), Relaxed);
         self.pools.lock().unwrap().clear();
     }
 }
@@ -151,13 +168,25 @@ impl Drop for RunningServer {
 }
 
 pub async fn spawn(addr: SocketAddr) -> std::io::Result<RunningServer> {
+    spawn_with_root(addr, None).await
+}
+
+pub async fn spawn_with_root(
+    addr: SocketAddr,
+    static_root: Option<std::path::PathBuf>,
+) -> std::io::Result<RunningServer> {
     let listener = TcpListener::bind(addr).await?;
     let addr = listener.local_addr()?;
-    let state = Arc::new(ServerState::default());
+    let state = Arc::new(ServerState {
+        static_root,
+        ..Default::default()
+    });
     let st = state.clone();
     let task = tokio::spawn(async move {
         loop {
-            let Ok((sock, _)) = listener.accept().await else { continue };
+            let Ok((sock, _)) = listener.accept().await else {
+                continue;
+            };
             let _ = sock.set_nodelay(true);
             let st = st.clone();
             tokio::spawn(async move {
@@ -184,11 +213,16 @@ fn full(status: StatusCode, body: impl Into<Bytes>) -> Response<Body> {
 fn query(req: &Request<hyper::body::Incoming>) -> HashMap<String, String> {
     req.uri()
         .query()
-        .map(|q| url::form_urlencoded::parse(q.as_bytes()).into_owned().collect())
+        .map(|q| {
+            url::form_urlencoded::parse(q.as_bytes())
+                .into_owned()
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 /// Parse a single `bytes=` range against `size`. Err(()) → 416.
+#[allow(clippy::result_unit_err)]
 pub fn parse_range(h: &str, size: u64) -> Result<(u64, u64), ()> {
     let spec = h.trim().strip_prefix("bytes=").ok_or(())?;
     if spec.contains(',') {
@@ -204,7 +238,12 @@ pub fn parse_range(h: &str, size: u64) -> Result<(u64, u64), ()> {
             (size.saturating_sub(n), size.checked_sub(1).ok_or(())?)
         }
         (a, "") => (a.parse().map_err(|_| ())?, size.checked_sub(1).ok_or(())?),
-        (a, b) => (a.parse().map_err(|_| ())?, b.parse::<u64>().map_err(|_| ())?.min(size.saturating_sub(1))),
+        (a, b) => (
+            a.parse().map_err(|_| ())?,
+            b.parse::<u64>()
+                .map_err(|_| ())?
+                .min(size.saturating_sub(1)),
+        ),
     };
     if start >= size || end_incl < start {
         return Err(());
@@ -224,26 +263,66 @@ async fn handle(st: Arc<ServerState>, req: Request<hyper::body::Incoming>) -> Re
             full(StatusCode::OK, "ok")
         }
         ["sha256", size] => match size.parse::<u64>() {
-            Ok(n) => full(StatusCode::OK, velocity_fixtures::sha256(qnum(&q, "seed").unwrap_or(1.0) as u64, n)),
+            Ok(n) => full(
+                StatusCode::OK,
+                velocity_fixtures::sha256(qnum(&q, "seed").unwrap_or(1.0) as u64, n),
+            ),
             Err(_) => full(StatusCode::BAD_REQUEST, "bad size"),
         },
         ["redirect", n, rest @ ..] => {
             let n: u32 = n.parse().unwrap_or(0);
-            let qs = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+            let qs = req
+                .uri()
+                .query()
+                .map(|q| format!("?{q}"))
+                .unwrap_or_default();
             let loc = if n <= 1 {
                 format!("/{}{}", rest.join("/"), qs)
             } else {
                 format!("/redirect/{}/{}{}", n - 1, rest.join("/"), qs)
             };
             let mut r = full(StatusCode::FOUND, "");
-            r.headers_mut().insert(header::LOCATION, loc.parse().unwrap());
+            r.headers_mut()
+                .insert(header::LOCATION, loc.parse().unwrap());
             r
         }
+        ["static", rest @ ..] => serve_static(&st, rest).await,
         ["file", size] => match size.parse::<u64>() {
             Ok(n) => serve_file(st, &req, &q, n).await,
             Err(_) => full(StatusCode::BAD_REQUEST, "bad size"),
         },
         _ => full(StatusCode::NOT_FOUND, "not found"),
+    }
+}
+
+async fn serve_static(st: &ServerState, rest: &[&str]) -> Response<Body> {
+    let Some(root) = &st.static_root else {
+        return full(StatusCode::NOT_FOUND, "no static root");
+    };
+    // only plain path components: no traversal, no absolute paths, no drive letters
+    if rest.is_empty()
+        || rest
+            .iter()
+            .any(|c| c.is_empty() || *c == "." || *c == ".." || c.contains(['\\', ':']))
+    {
+        return full(StatusCode::BAD_REQUEST, "bad path");
+    }
+    let p = rest.iter().fold(root.clone(), |acc, c| acc.join(c));
+    match tokio::fs::read(&p).await {
+        Ok(data) => {
+            let ct = match p.extension().and_then(|e| e.to_str()) {
+                Some("m3u8") => "application/vnd.apple.mpegurl",
+                Some("ts") => "video/mp2t",
+                Some("mp4") | Some("m4s") => "video/mp4",
+                Some("mpd") => "application/dash+xml",
+                _ => "application/octet-stream",
+            };
+            let mut r = full(StatusCode::OK, data);
+            r.headers_mut()
+                .insert(header::CONTENT_TYPE, ct.parse().unwrap());
+            r
+        }
+        Err(_) => full(StatusCode::NOT_FOUND, "not found"),
     }
 }
 
@@ -275,7 +354,8 @@ async fn serve_file(
         if pool.active.load(Relaxed) >= max as usize {
             st.stats.rejected_429.fetch_add(1, Relaxed);
             let mut r = full(StatusCode::TOO_MANY_REQUESTS, "too many connections");
-            r.headers_mut().insert(header::RETRY_AFTER, "1".parse().unwrap());
+            r.headers_mut()
+                .insert(header::RETRY_AFTER, "1".parse().unwrap());
             return r;
         }
     }
@@ -285,10 +365,17 @@ async fn serve_file(
     let etag = if qflag(q, "etag_rotate") {
         format!("\"rot-{}\"", st.stats.etag_counter.fetch_add(1, Relaxed))
     } else {
-        q.get("etag").cloned().unwrap_or_else(|| format!("\"{seed:x}-{size:x}\""))
+        q.get("etag")
+            .cloned()
+            .unwrap_or_else(|| format!("\"{seed:x}-{size:x}\""))
     };
 
-    let (start, end, status) = match (ranges, req.headers().get(header::RANGE).and_then(|v| v.to_str().ok())) {
+    let (start, end, status) = match (
+        ranges,
+        req.headers()
+            .get(header::RANGE)
+            .and_then(|v| v.to_str().ok()),
+    ) {
         (true, Some(h)) => match parse_range(h, size) {
             Ok((a, b)) => {
                 st.stats.range_requests.fetch_add(1, Relaxed);
@@ -296,7 +383,10 @@ async fn serve_file(
             }
             Err(()) => {
                 let mut r = full(StatusCode::RANGE_NOT_SATISFIABLE, "");
-                r.headers_mut().insert(header::CONTENT_RANGE, format!("bytes */{size}").parse().unwrap());
+                r.headers_mut().insert(
+                    header::CONTENT_RANGE,
+                    format!("bytes */{size}").parse().unwrap(),
+                );
                 return r;
             }
         },
@@ -312,14 +402,18 @@ async fn serve_file(
             cut_at = Some(start + after as u64);
         }
     }
-    if cut_at.is_none() && qnum(q, "cut_rate").is_some_and(|p| rand::thread_rng().gen_bool(p.clamp(0.0, 1.0))) {
+    if cut_at.is_none()
+        && qnum(q, "cut_rate").is_some_and(|p| rand::thread_rng().gen_bool(p.clamp(0.0, 1.0)))
+    {
         let len = end - start;
         if len > 1 {
             cut_at = Some(start + rand::thread_rng().gen_range(1..len));
         }
     }
 
-    let per_conn = qnum(q, "rate").filter(|r| *r > 0.0).map(|r| Arc::new(Bucket::new(r)));
+    let per_conn = qnum(q, "rate")
+        .filter(|r| *r > 0.0)
+        .map(|r| Arc::new(Bucket::new(r)));
     let shared = pool.bucket.clone();
 
     let guard = ActiveGuard::new(st.clone(), pool.active.clone());
@@ -334,7 +428,8 @@ async fn serve_file(
             if let Some(c) = cut_at {
                 if pos >= c {
                     guard.st.stats.cuts.fetch_add(1, Relaxed);
-                    let e = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "injected cut");
+                    let e =
+                        std::io::Error::new(std::io::ErrorKind::ConnectionReset, "injected cut");
                     return Some((Err(e), (end, guard)));
                 }
             }
@@ -358,23 +453,39 @@ async fn serve_file(
     let mut r = Response::new(BodyExt::boxed(StreamBody::new(stream)));
     *r.status_mut() = status;
     let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, "application/octet-stream".parse().unwrap());
+    h.insert(
+        header::CONTENT_TYPE,
+        "application/octet-stream".parse().unwrap(),
+    );
     if !no_length {
-        h.insert(header::CONTENT_LENGTH, (end - start).to_string().parse().unwrap());
+        h.insert(
+            header::CONTENT_LENGTH,
+            (end - start).to_string().parse().unwrap(),
+        );
     }
     if ranges {
         h.insert(header::ACCEPT_RANGES, "bytes".parse().unwrap());
     }
     if status == StatusCode::PARTIAL_CONTENT {
-        h.insert(header::CONTENT_RANGE, format!("bytes {}-{}/{}", start, end - 1, size).parse().unwrap());
+        h.insert(
+            header::CONTENT_RANGE,
+            format!("bytes {}-{}/{}", start, end - 1, size)
+                .parse()
+                .unwrap(),
+        );
     }
     if !qflag(q, "no_validators") {
         h.insert(header::ETAG, etag.parse().unwrap());
-        h.insert(header::LAST_MODIFIED, "Tue, 01 Dec 2026 00:00:00 GMT".parse().unwrap());
+        h.insert(
+            header::LAST_MODIFIED,
+            "Tue, 01 Dec 2026 00:00:00 GMT".parse().unwrap(),
+        );
     }
     h.insert(
         header::CONTENT_DISPOSITION,
-        format!("attachment; filename=\"fixture-{seed}-{size}.bin\"").parse().unwrap(),
+        format!("attachment; filename=\"fixture-{seed}-{size}.bin\"")
+            .parse()
+            .unwrap(),
     );
     r
 }

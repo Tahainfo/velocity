@@ -16,7 +16,12 @@ pub struct RetryPolicy {
 
 impl Default for RetryPolicy {
     fn default() -> Self {
-        Self { max_attempts: 8, base_delay_ms: 250, max_delay_ms: 30_000, max_retry_after_ms: 120_000 }
+        Self {
+            max_attempts: 8,
+            base_delay_ms: 250,
+            max_delay_ms: 30_000,
+            max_retry_after_ms: 120_000,
+        }
     }
 }
 
@@ -45,7 +50,11 @@ impl RetryPolicy {
 /// Parse an HTTP `Retry-After` header given in delta-seconds. HTTP-date form
 /// is rare for downloads; it is treated as absent (falls back to backoff).
 pub fn parse_retry_after(value: &str) -> Option<u64> {
-    value.trim().parse::<u64>().ok().map(|s| s.saturating_mul(1000))
+    value
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(|s| s.saturating_mul(1000))
 }
 
 #[cfg(test)]

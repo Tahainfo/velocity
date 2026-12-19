@@ -147,7 +147,14 @@ mod tests {
     #[test]
     fn partition_basic() {
         let p = partition(10, 3, 1);
-        assert_eq!(p, vec![ByteRange::new(0, 4), ByteRange::new(4, 7), ByteRange::new(7, 10)]);
+        assert_eq!(
+            p,
+            vec![
+                ByteRange::new(0, 4),
+                ByteRange::new(4, 7),
+                ByteRange::new(7, 10)
+            ]
+        );
         assert_eq!(partition(10, 8, 5).len(), 2);
         assert_eq!(partition(3, 8, 5), vec![ByteRange::new(0, 3)]);
         assert!(partition(0, 4, 1).is_empty());
@@ -160,7 +167,10 @@ mod tests {
         s.insert(ByteRange::new(30, 40));
         s.insert(ByteRange::new(20, 30)); // adjacent on both sides
         assert_eq!(s.ranges(), &[ByteRange::new(10, 40)]);
-        assert_eq!(s.gaps(50), vec![ByteRange::new(0, 10), ByteRange::new(40, 50)]);
+        assert_eq!(
+            s.gaps(50),
+            vec![ByteRange::new(0, 10), ByteRange::new(40, 50)]
+        );
         assert!(s.contains_range(ByteRange::new(15, 35)));
         assert!(!s.contains_range(ByteRange::new(5, 15)));
         s.truncate(25);
@@ -179,7 +189,7 @@ mod tests {
             let mut cursor = 0;
             for r in &p {
                 prop_assert_eq!(r.start, cursor, "gap or overlap");
-                prop_assert!(r.len() > 0);
+                prop_assert!(!r.is_empty());
                 cursor = r.end;
             }
             prop_assert_eq!(cursor, total);

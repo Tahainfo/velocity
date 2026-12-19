@@ -175,7 +175,10 @@ mod tests {
             version: 1,
             url: "https://e.com/f".into(),
             remote: info(Some("\"e\""), None, 100),
-            completed: RangeSet::from_ranges([crate::ByteRange::new(0, 10), crate::ByteRange::new(50, 60)]),
+            completed: RangeSet::from_ranges([
+                crate::ByteRange::new(0, 10),
+                crate::ByteRange::new(50, 60),
+            ]),
             updated_at_ms: 5,
         };
         let s = serde_json::to_string(&cp).unwrap();

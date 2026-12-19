@@ -27,7 +27,11 @@ pub fn sanitize_filename(input: &str) -> String {
         s.pop();
     }
     let s = s.trim_start_matches(['.', ' ']).to_string();
-    let mut s = if s.is_empty() { "download".to_string() } else { s };
+    let mut s = if s.is_empty() {
+        "download".to_string()
+    } else {
+        s
+    };
 
     let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
     if RESERVED.contains(&stem.as_str()) {
@@ -127,15 +131,24 @@ mod tests {
 
     #[test]
     fn url_and_disposition() {
-        assert_eq!(filename_from_url("https://x.com/a/b/My%20File.zip?x=1").as_deref(), Some("My File.zip"));
+        assert_eq!(
+            filename_from_url("https://x.com/a/b/My%20File.zip?x=1").as_deref(),
+            Some("My File.zip")
+        );
         assert_eq!(filename_from_url("https://x.com/"), None);
-        assert_eq!(filename_from_url("https://x.com/a/%2e%2e%2f%2e%2e%2fevil"), Some("_.._evil".into()));
+        assert_eq!(
+            filename_from_url("https://x.com/a/%2e%2e%2f%2e%2e%2fevil"),
+            Some("_.._evil".into())
+        );
         assert_eq!(
             filename_from_content_disposition("attachment; filename=\"report.pdf\"").as_deref(),
             Some("report.pdf")
         );
         assert_eq!(
-            filename_from_content_disposition("attachment; filename=x; filename*=UTF-8''na%C3%AFve%20file.txt").as_deref(),
+            filename_from_content_disposition(
+                "attachment; filename=x; filename*=UTF-8''na%C3%AFve%20file.txt"
+            )
+            .as_deref(),
             Some("naïve file.txt")
         );
     }

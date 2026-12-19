@@ -42,11 +42,13 @@ use tokio::{
     time::timeout,
 };
 use velocity_core::{
-    sanitize::sanitize_filename, ByteRange, Checkpoint, ConcurrencyMode, DownloadId, DownloadOptions,
-    DownloadOutcome, DownloadState, ErrorClass, ProgressSnapshot, RangeSet, RemoteInfo, SchedulerDecision,
-    VelocityError,
+    sanitize::sanitize_filename, ByteRange, Checkpoint, ConcurrencyMode, DownloadId,
+    DownloadOptions, DownloadOutcome, DownloadState, ErrorClass, ProgressSnapshot, RangeSet,
+    RemoteInfo, SchedulerDecision, VelocityError,
 };
-use velocity_network::{build_client, inspect::status_error, map_reqwest_error, ClientConfig, NetworkPolicy};
+use velocity_network::{
+    build_client, inspect::status_error, map_reqwest_error, ClientConfig, NetworkPolicy,
+};
 use writer::{Msg, WriterHandle};
 
 pub use velocity_core;
@@ -56,7 +58,10 @@ pub use velocity_network;
 #[derive(Debug, Clone)]
 pub enum Target {
     /// Pick a (sanitized, unique) filename inside `dir`.
-    Dir { dir: PathBuf, filename: Option<String> },
+    Dir {
+        dir: PathBuf,
+        filename: Option<String>,
+    },
     /// Exact final path (used to resume a previously resolved download).
     File(PathBuf),
 }
@@ -111,7 +116,11 @@ pub struct Limits {
 
 impl Limits {
     pub fn new(global: usize, per_host: usize) -> Self {
-        Self { global: Arc::new(Semaphore::new(global)), per_host, hosts: Mutex::new(HashMap::new()) }
+        Self {
+            global: Arc::new(Semaphore::new(global)),
+            per_host,
+            hosts: Mutex::new(HashMap::new()),
+        }
     }
 
     fn try_acquire(&self, host: &str) -> Option<(OwnedSemaphorePermit, OwnedSemaphorePermit)> {
@@ -144,7 +153,11 @@ pub struct EngineConfig {
 
 impl Default for EngineConfig {
     fn default() -> Self {
-        Self { client: ClientConfig::default(), max_connections_global: 64, max_connections_per_host: 16 }
+        Self {
+            client: ClientConfig::default(),
+            max_connections_global: 64,
+            max_connections_per_host: 16,
+        }
     }
 }
 
@@ -169,7 +182,9 @@ impl DownloadHandle {
         self.progress.borrow().clone()
     }
     pub async fn wait(self) -> Result<DownloadOutcome, VelocityError> {
-        self.join.await.map_err(|e| VelocityError::Other(format!("download task panicked: {e}")))?
+        self.join
+            .await
+            .map_err(|e| VelocityError::Other(format!("download task panicked: {e}")))?
     }
 }
 
@@ -178,7 +193,10 @@ impl Engine {
         Ok(Self {
             client: build_client(&cfg.client)?,
             policy: cfg.client.policy.clone(),
-            limits: Arc::new(Limits::new(cfg.max_connections_global, cfg.max_connections_per_host)),
+            limits: Arc::new(Limits::new(
+                cfg.max_connections_global,
+                cfg.max_connections_per_host,
+            )),
         })
     }
 
@@ -233,7 +251,10 @@ impl Engine {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 struct Job {
@@ -333,7 +354,10 @@ impl Job {
                 let parent = p.parent().filter(|d| !d.as_os_str().is_empty());
                 if let Some(d) = parent {
                     if !d.is_dir() {
-                        return Err(VelocityError::Other(format!("folder does not exist: {}", d.display())));
+                        return Err(VelocityError::Other(format!(
+                            "folder does not exist: {}",
+                            d.display()
+                        )));
                     }
                 }
                 Ok(Paths::for_final(p.clone()))
@@ -347,7 +371,8 @@ impl Job {
                     .unwrap_or_else(|| "download".into());
                 // Same name with a resumable checkpoint? reuse it.
                 let direct = Paths::for_final(dir.join(&name));
-                if direct.part.exists() && direct.checkpoint.exists() && !direct.final_path.exists() {
+                if direct.part.exists() && direct.checkpoint.exists() && !direct.final_path.exists()
+                {
                     return Ok(direct);
                 }
                 Ok(Paths::for_final(checkpoint::unique_final(dir, &name)))
@@ -404,7 +429,11 @@ impl Job {
             (_, Some(t)) => vec![ByteRange::new(0, t)],
             (_, None) => vec![ByteRange::new(0, u64::MAX)],
         };
-        let min_split = if ranged { opts.min_segment_bytes } else { u64::MAX };
+        let min_split = if ranged {
+            opts.min_segment_bytes
+        } else {
+            u64::MAX
+        };
         let capacity = (opts.max_inflight_write_bytes / opts.write_buffer_bytes.max(1)).max(4);
         let writer = WriterHandle::spawn(file, done.clone(), capacity);
 
@@ -465,8 +494,12 @@ impl Job {
 
         let reason = loop {
             // ---- spawn workers up to target ----
-            while ctx.live.load(Acquire) < ctx.target.load(Acquire) && ctx.pool.lock().unwrap().has_claimable() {
-                let Some(permits) = self.engine.limits.try_acquire(&host) else { break };
+            while ctx.live.load(Acquire) < ctx.target.load(Acquire)
+                && ctx.pool.lock().unwrap().has_claimable()
+            {
+                let Some(permits) = self.engine.limits.try_acquire(&host) else {
+                    break;
+                };
                 ctx.live.fetch_add(1, AcqRel);
                 let id = next_worker;
                 next_worker += 1;
@@ -506,7 +539,11 @@ impl Job {
             let dt = now.duration_since(last_tick.0).as_secs_f64();
             if dt >= tick.as_secs_f64() * 0.9 {
                 let inst = (fetched - last_tick.1) as f64 / dt;
-                ema = if ema == 0.0 { inst } else { ema * 0.7 + inst * 0.3 };
+                ema = if ema == 0.0 {
+                    inst
+                } else {
+                    ema * 0.7 + inst * 0.3
+                };
                 last_tick = (now, fetched);
                 let downloaded = resumed + fetched;
                 let _ = self.progress.send(ProgressSnapshot {
@@ -517,7 +554,9 @@ impl Job {
                     active_connections: ctx.live.load(Acquire),
                     target_connections: ctx.target.load(Acquire),
                     retries: ctx.retries.load(Acquire),
-                    eta_secs: total.filter(|_| ema > 1.0).map(|t| t.saturating_sub(downloaded) as f64 / ema),
+                    eta_secs: total
+                        .filter(|_| ema > 1.0)
+                        .map(|t| t.saturating_sub(downloaded) as f64 / ema),
                     elapsed_ms: started.elapsed().as_millis() as u64,
                 });
             }
@@ -555,7 +594,8 @@ impl Job {
                     Ok(set) => {
                         let cp = make_checkpoint(&self.req.url, &remote, set);
                         let path = paths.checkpoint.clone();
-                        let _ = tokio::task::spawn_blocking(move || checkpoint::save(&path, &cp)).await;
+                        let _ =
+                            tokio::task::spawn_blocking(move || checkpoint::save(&path, &cp)).await;
                     }
                     Err(e) => break EndReason::Fatal(VelocityError::Io(e)),
                 }
@@ -601,7 +641,7 @@ impl Job {
         let elapsed_ms = started.elapsed().as_millis() as u64;
         let session_avg = fetched as f64 / (elapsed_ms.max(1) as f64 / 1000.0);
         let decisions = self.decisions.lock().unwrap().clone();
-        if matches!(self.wait_control(), Control::Pause) && !matches!(reason_complete(&written, total), true) {
+        if matches!(self.wait_control(), Control::Pause) && !reason_complete(&written, total) {
             let _ = self.state.send(DownloadState::Paused);
             return Ok(DownloadOutcome {
                 state: DownloadState::Paused,
@@ -634,7 +674,9 @@ impl Job {
             None => {
                 let end = written.max_end();
                 if written.covered() != end {
-                    return Err(VelocityError::Integrity("stream of unknown length has holes".into()));
+                    return Err(VelocityError::Integrity(
+                        "stream of unknown length has holes".into(),
+                    ));
                 }
                 end
             }
@@ -643,20 +685,31 @@ impl Job {
         let meta_len = std::fs::metadata(&part)?.len();
         if meta_len != size {
             if meta_len > size {
-                std::fs::OpenOptions::new().write(true).open(&part)?.set_len(size)?;
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&part)?
+                    .set_len(size)?;
             } else {
-                return Err(VelocityError::Integrity(format!("file is {meta_len} bytes, expected {size}")));
+                return Err(VelocityError::Integrity(format!(
+                    "file is {meta_len} bytes, expected {size}"
+                )));
             }
         }
         let sha = if opts.compute_sha256 || opts.expected_sha256.is_some() {
             let p = part.clone();
-            Some(tokio::task::spawn_blocking(move || sha256_file(&p)).await.map_err(|e| VelocityError::Other(e.to_string()))??)
+            Some(
+                tokio::task::spawn_blocking(move || sha256_file(&p))
+                    .await
+                    .map_err(|e| VelocityError::Other(e.to_string()))??,
+            )
         } else {
             None
         };
         if let (Some(want), Some(got)) = (&opts.expected_sha256, &sha) {
             if !want.eq_ignore_ascii_case(got) {
-                return Err(VelocityError::Integrity(format!("sha256 mismatch: expected {want}, got {got}")));
+                return Err(VelocityError::Integrity(format!(
+                    "sha256 mismatch: expected {want}, got {got}"
+                )));
             }
         }
 
@@ -664,7 +717,10 @@ impl Job {
         let mut final_path = paths.final_path.clone();
         if final_path.exists() {
             let dir = final_path.parent().map(PathBuf::from).unwrap_or_default();
-            let name = final_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = final_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             final_path = checkpoint::unique_final(&dir, &name);
         }
         std::fs::rename(&part, &final_path)?;
@@ -703,7 +759,13 @@ fn reason_complete(written: &RangeSet, total: Option<u64>) -> bool {
 }
 
 fn make_checkpoint(url: &str, remote: &RemoteInfo, completed: RangeSet) -> Checkpoint {
-    Checkpoint { version: 1, url: url.to_string(), remote: remote.clone(), completed, updated_at_ms: now_ms() }
+    Checkpoint {
+        version: 1,
+        url: url.to_string(),
+        remote: remote.clone(),
+        completed,
+        updated_at_ms: now_ms(),
+    }
 }
 
 pub fn sha256_file(path: &std::path::Path) -> Result<String, VelocityError> {
@@ -753,7 +815,11 @@ async fn worker(ctx: Arc<Ctx>, id: u64) -> Result<SegEnd, VelocityError> {
     result
 }
 
-async fn segment(ctx: &Ctx, id: u64, stop: &mut watch::Receiver<bool>) -> Result<SegEnd, VelocityError> {
+async fn segment(
+    ctx: &Ctx,
+    id: u64,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<SegEnd, VelocityError> {
     let policy = &ctx.opts.retry;
     let mut attempts = 0u32;
     loop {
@@ -843,9 +909,17 @@ async fn flush(ctx: &Ctx, id: u64, pos: &mut u64, buf: &mut BytesMut) -> Result<
     Ok(*pos >= end)
 }
 
-async fn stream_once(ctx: &Ctx, id: u64, start: u64, stop: &mut watch::Receiver<bool>) -> Result<SegEnd, StreamErr> {
+async fn stream_once(
+    ctx: &Ctx,
+    id: u64,
+    start: u64,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<SegEnd, StreamErr> {
     let read_timeout = Duration::from_millis(ctx.opts.read_timeout_ms);
-    let mut req = ctx.client.get(&ctx.url).header(header::ACCEPT_ENCODING, "identity");
+    let mut req = ctx
+        .client
+        .get(&ctx.url)
+        .header(header::ACCEPT_ENCODING, "identity");
     for (k, v) in &ctx.headers {
         req = req.header(k.as_str(), v.as_str());
     }
@@ -867,19 +941,39 @@ async fn stream_once(ctx: &Ctx, id: u64, start: u64, stop: &mut watch::Receiver<
     if ctx.ranged {
         if resp.status() != StatusCode::PARTIAL_CONTENT {
             return Err(if resp.status().is_success() {
-                (VelocityError::Protocol(format!("expected 206 for range request, got {}", resp.status())), false)
+                (
+                    VelocityError::Protocol(format!(
+                        "expected 206 for range request, got {}",
+                        resp.status()
+                    )),
+                    false,
+                )
             } else {
                 (status_error(&resp), false)
             });
         }
-        let cr = resp.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let cr = resp
+            .headers()
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
         match velocity_network::inspect::parse_content_range(cr) {
             Some((s, _e, t)) if s == start && t == ctx.total => {}
-            _ => return Err((VelocityError::Protocol(format!("unexpected Content-Range '{cr}' for offset {start}")), false)),
+            _ => {
+                return Err((
+                    VelocityError::Protocol(format!(
+                        "unexpected Content-Range '{cr}' for offset {start}"
+                    )),
+                    false,
+                ))
+            }
         }
-        if let (Some(want), Some(got)) =
-            (&ctx.etag, resp.headers().get(header::ETAG).and_then(|v| v.to_str().ok()))
-        {
+        if let (Some(want), Some(got)) = (
+            &ctx.etag,
+            resp.headers()
+                .get(header::ETAG)
+                .and_then(|v| v.to_str().ok()),
+        ) {
             if want != got {
                 return Err((VelocityError::SourceChanged, false));
             }
@@ -907,7 +1001,10 @@ async fn stream_once(ctx: &Ctx, id: u64, start: u64, stop: &mut watch::Receiver<
         match next {
             Err(_) => {
                 flush(ctx, id, &mut pos, &mut buf).await?;
-                return Err((VelocityError::Timeout("read stalled".into()), progressed || pos > start));
+                return Err((
+                    VelocityError::Timeout("read stalled".into()),
+                    progressed || pos > start,
+                ));
             }
             Ok(None) => {
                 flush(ctx, id, &mut pos, &mut buf).await?;
@@ -920,14 +1017,19 @@ async fn stream_once(ctx: &Ctx, id: u64, start: u64, stop: &mut watch::Receiver<
                 if pos >= end {
                     return Ok(SegEnd::Done);
                 }
-                return Err((VelocityError::Protocol(format!("connection closed early at {pos} of {end}")), pos > start));
+                return Err((
+                    VelocityError::Protocol(format!("connection closed early at {pos} of {end}")),
+                    pos > start,
+                ));
             }
             Ok(Some(Err(e))) => {
                 flush(ctx, id, &mut pos, &mut buf).await?;
                 return Err((map_reqwest_error(e), pos > start));
             }
             Ok(Some(Ok(mut chunk))) => {
-                let _ = ctx.first_byte_ms.set(ctx.started.elapsed().as_millis() as u64);
+                let _ = ctx
+                    .first_byte_ms
+                    .set(ctx.started.elapsed().as_millis() as u64);
                 if skip > 0 {
                     let n = (skip as usize).min(chunk.len());
                     chunk.advance(n);

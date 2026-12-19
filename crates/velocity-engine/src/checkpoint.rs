@@ -23,7 +23,11 @@ impl Paths {
         part.push(PART_SUFFIX);
         let mut ck = s;
         ck.push(CKPT_SUFFIX);
-        Self { final_path, part: part.into(), checkpoint: ck.into() }
+        Self {
+            final_path,
+            part: part.into(),
+            checkpoint: ck.into(),
+        }
     }
 }
 
@@ -84,7 +88,9 @@ pub fn reconcile(cp: Option<&Checkpoint>, part_len: Option<u64>, now: &RemoteInf
         return Reconciled::Restart("remote content changed");
     }
     if cp.remote.etag.is_none() && cp.remote.last_modified.is_none() {
-        return Reconciled::Restart("no validator (ETag/Last-Modified) to prove content is unchanged");
+        return Reconciled::Restart(
+            "no validator (ETag/Last-Modified) to prove content is unchanged",
+        );
     }
     let mut done = cp.completed.clone();
     done.truncate(part_len.min(now.total_bytes.unwrap_or(u64::MAX)));
@@ -117,8 +123,14 @@ mod tests {
             completed: RangeSet::from_ranges([ByteRange::new(0, 600), ByteRange::new(800, 1000)]),
             updated_at_ms: 0,
         };
-        assert_eq!(reconcile(Some(&cp), None, &remote("\"a\"")), Reconciled::Restart("partial file missing"));
-        assert_eq!(reconcile(Some(&cp), Some(1000), &remote("\"b\"")), Reconciled::Restart("remote content changed"));
+        assert_eq!(
+            reconcile(Some(&cp), None, &remote("\"a\"")),
+            Reconciled::Restart("partial file missing")
+        );
+        assert_eq!(
+            reconcile(Some(&cp), Some(1000), &remote("\"b\"")),
+            Reconciled::Restart("remote content changed")
+        );
         // file shorter than claims: trust only what is physically there
         match reconcile(Some(&cp), Some(500), &remote("\"a\"")) {
             Reconciled::Resume(s) => assert_eq!(s.ranges(), &[ByteRange::new(0, 500)]),

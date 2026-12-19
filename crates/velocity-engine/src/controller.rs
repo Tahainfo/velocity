@@ -45,7 +45,17 @@ impl AdaptiveController {
         let min = min.max(1);
         let max = max.max(min);
         let target = initial.unwrap_or(min).clamp(min, max);
-        Self { min, max, target, last: Last::None, baseline: None, settle: true, ceiling: None, hold_windows: 0, probed: false }
+        Self {
+            min,
+            max,
+            target,
+            last: Last::None,
+            baseline: None,
+            settle: true,
+            ceiling: None,
+            hold_windows: 0,
+            probed: false,
+        }
     }
 
     pub fn target(&self) -> usize {
@@ -60,11 +70,24 @@ impl AdaptiveController {
         c.max(self.min.min(work_cap.max(1)))
     }
 
-    fn change(&mut self, to: usize, last: Last, now_ms: u64, tput: f64, reason: String) -> Option<SchedulerDecision> {
+    fn change(
+        &mut self,
+        to: usize,
+        last: Last,
+        now_ms: u64,
+        tput: f64,
+        reason: String,
+    ) -> Option<SchedulerDecision> {
         if to == self.target {
             return None;
         }
-        let d = SchedulerDecision { at_ms: now_ms, from: self.target, to, throughput_bps: tput, reason };
+        let d = SchedulerDecision {
+            at_ms: now_ms,
+            from: self.target,
+            to,
+            throughput_bps: tput,
+            reason,
+        };
         self.target = to;
         self.last = last;
         self.settle = true;
@@ -73,7 +96,12 @@ impl AdaptiveController {
     }
 
     /// Feed one measurement window. `work_cap` bounds useful parallelism.
-    pub fn on_window(&mut self, tput: f64, work_cap: usize, now_ms: u64) -> Option<SchedulerDecision> {
+    pub fn on_window(
+        &mut self,
+        tput: f64,
+        work_cap: usize,
+        now_ms: u64,
+    ) -> Option<SchedulerDecision> {
         if let Some((lvl, ttl)) = self.ceiling {
             self.ceiling = if ttl <= 1 { None } else { Some((lvl, ttl - 1)) };
         }
@@ -84,7 +112,13 @@ impl AdaptiveController {
         let cap = self.cap(work_cap);
         if self.target > cap && work_cap < self.target {
             // little work left: shed connections we cannot use
-            return self.change(cap, Last::Decrease, now_ms, tput, format!("only enough work left for {cap}"));
+            return self.change(
+                cap,
+                Last::Decrease,
+                now_ms,
+                tput,
+                format!("only enough work left for {cap}"),
+            );
         }
         let mbps = tput * 8.0 / 1e6;
         match (self.last, self.baseline) {
@@ -92,20 +126,43 @@ impl AdaptiveController {
                 let gain = tput / base;
                 if gain >= GAIN {
                     self.baseline = Some(tput);
-                    let step = if gain >= BIG_GAIN { self.target } else { (self.target / 4).max(1) };
+                    let step = if gain >= BIG_GAIN {
+                        self.target
+                    } else {
+                        (self.target / 4).max(1)
+                    };
                     let to = (self.target + step).min(cap);
                     if to > self.target {
-                        return self.change(to, Last::Increase { from: self.target }, now_ms, tput,
-                            format!("+{:.0}% throughput ({mbps:.1} Mbit/s), probing higher", (gain - 1.0) * 100.0));
+                        return self.change(
+                            to,
+                            Last::Increase { from: self.target },
+                            now_ms,
+                            tput,
+                            format!(
+                                "+{:.0}% throughput ({mbps:.1} Mbit/s), probing higher",
+                                (gain - 1.0) * 100.0
+                            ),
+                        );
                     }
                     self.last = Last::None;
                     None
                 } else {
                     // Not worth it: release the extra connections.
-                    self.ceiling = Some((self.target.saturating_sub(1).max(from), CEILING_TTL_WINDOWS));
+                    self.ceiling =
+                        Some((self.target.saturating_sub(1).max(from), CEILING_TTL_WINDOWS));
                     self.baseline = Some(base.max(tput));
-                    self.change(from, Last::Revert, now_ms, tput,
-                        format!("{} conns gave {:+.0}% (< {:.0}% needed), back to {from}", self.target, (gain - 1.0) * 100.0, (GAIN - 1.0) * 100.0))
+                    self.change(
+                        from,
+                        Last::Revert,
+                        now_ms,
+                        tput,
+                        format!(
+                            "{} conns gave {:+.0}% (< {:.0}% needed), back to {from}",
+                            self.target,
+                            (gain - 1.0) * 100.0,
+                            (GAIN - 1.0) * 100.0
+                        ),
+                    )
                 }
             }
             _ => {
@@ -119,12 +176,30 @@ impl AdaptiveController {
                 });
                 self.last = Last::None;
                 let first = !self.probed;
-                if (first || shifted || self.hold_windows % REPROBE_EVERY == 0) && self.target < cap {
+                if (first || shifted || self.hold_windows.is_multiple_of(REPROBE_EVERY))
+                    && self.target < cap
+                {
                     self.probed = true;
                     self.baseline = Some(tput);
-                    let to = if first { (self.target * 2).min(cap) } else { self.target + 1 };
-                    let why = if first { "initial probe" } else if shifted { "throughput shifted, re-probing" } else { "periodic re-probe" };
-                    return self.change(to, Last::Increase { from: self.target }, now_ms, tput, format!("{why} at {mbps:.1} Mbit/s"));
+                    let to = if first {
+                        (self.target * 2).min(cap)
+                    } else {
+                        self.target + 1
+                    };
+                    let why = if first {
+                        "initial probe"
+                    } else if shifted {
+                        "throughput shifted, re-probing"
+                    } else {
+                        "periodic re-probe"
+                    };
+                    return self.change(
+                        to,
+                        Last::Increase { from: self.target },
+                        now_ms,
+                        tput,
+                        format!("{why} at {mbps:.1} Mbit/s"),
+                    );
                 }
                 None
             }
@@ -136,11 +211,17 @@ impl AdaptiveController {
         let to = (self.target / 2).max(self.min.min(self.target)).max(1);
         self.ceiling = Some((to, CEILING_TTL_WINDOWS * 2));
         self.baseline = None;
-        self.change(to, Last::Decrease, now_ms, tput, "server rate-limited (429/503): halving connections".into())
-            .or_else(|| {
-                self.ceiling = Some((self.target, CEILING_TTL_WINDOWS * 2));
-                None
-            })
+        self.change(
+            to,
+            Last::Decrease,
+            now_ms,
+            tput,
+            "server rate-limited (429/503): halving connections".into(),
+        )
+        .or_else(|| {
+            self.ceiling = Some((self.target, CEILING_TTL_WINDOWS * 2));
+            None
+        })
     }
 }
 
