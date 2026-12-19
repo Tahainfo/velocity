@@ -590,6 +590,7 @@ async fn main() -> Result<()> {
             "",
         )
         .await;
+        #[allow(clippy::needless_range_loop)]
         for i in 0..trials {
             // rotate tool order each trial so no tool always runs first/last
             let n = p.tools.len();
