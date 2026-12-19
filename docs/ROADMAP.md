@@ -7,7 +7,9 @@ Status legend: ✅ implemented and tested · 🟡 implemented, not fully tested 
 
 1. 🚫 **Build and run on Windows.** All code targets Windows, but this
    session had no Windows machine and could not download the Windows Rust
-   standard library. First run on Windows: `cargo test --workspace`,
+   standard library. The Tauri shell **was** compiled (0 warnings) and
+   launched on Linux/WebKitGTK: UI rendered, IPC + events worked, SSRF
+   blocking and a real download were exercised through the native window. First run on Windows: `cargo test --workspace`,
    `pnpm tauri dev`, `pnpm tauri build`. Windows-only code paths to watch:
    positioned writes (`seek_write`), `CREATE_NO_WINDOW`, `opener::reveal`.
 2. 🚫 **Verify real platform extraction** (YouTube, TikTok, Instagram,

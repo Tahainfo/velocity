@@ -166,6 +166,7 @@ pub struct AppCore {
     log_path: Option<PathBuf>,
     sidecar_dir: Option<PathBuf>,
     sys: Mutex<sysinfo::System>,
+    cpu_prev: Mutex<Option<(Instant, cpu_time::ProcessTime)>>,
     samples: Mutex<VecDeque<StatSample>>,
     meta: Mutex<HashMap<String, TitleThumb>>,
     started: Instant,
@@ -266,6 +267,7 @@ impl AppCore {
             log_path,
             sidecar_dir,
             sys: Mutex::new(sysinfo::System::new()),
+            cpu_prev: Mutex::new(None),
             samples: Mutex::new(VecDeque::new()),
             meta: Mutex::new(HashMap::new()),
             started: Instant::now(),
@@ -1146,19 +1148,37 @@ impl AppCore {
         })
     }
 
+    /// Process CPU (% of one core) from process CPU time over wall time, and
+    /// resident memory. (sysinfo's per-process CPU figure read 0 in testing.)
     fn sample_system(&self) -> (f32, f64) {
-        let mut sys = self.sys.lock().unwrap();
-        let Ok(pid) = sysinfo::get_current_pid() else {
-            return (0.0, 0.0);
+        let now = (Instant::now(), cpu_time::ProcessTime::try_now().ok());
+        let mut prev = self.cpu_prev.lock().unwrap();
+        let cpu = match (&*prev, now.1) {
+            (Some((t0, c0)), Some(c1)) => {
+                let wall = now.0.duration_since(*t0).as_secs_f64();
+                let used = c1.duration_since(*c0).as_secs_f64();
+                if wall > 0.0 {
+                    (used / wall * 100.0) as f32
+                } else {
+                    0.0
+                }
+            }
+            _ => 0.0,
         };
-        sys.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::Some(&[pid]),
-            true,
-            sysinfo::ProcessRefreshKind::new().with_cpu().with_memory(),
-        );
-        sys.process(pid)
-            .map(|p| (p.cpu_usage(), p.memory() as f64 / 1_048_576.0))
-            .unwrap_or((0.0, 0.0))
+        *prev = now.1.map(|c| (now.0, c));
+        let mut sys = self.sys.lock().unwrap();
+        let mem = sysinfo::get_current_pid()
+            .ok()
+            .and_then(|pid| {
+                sys.refresh_processes_specifics(
+                    sysinfo::ProcessesToUpdate::Some(&[pid]),
+                    true,
+                    sysinfo::ProcessRefreshKind::new().with_memory(),
+                );
+                sys.process(pid).map(|p| p.memory() as f64 / 1_048_576.0)
+            })
+            .unwrap_or(0.0);
+        (cpu, mem)
     }
 
     fn emit_progress(&self, sample_now: bool, persist: bool) {

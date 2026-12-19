@@ -31,9 +31,21 @@ credentials/cookies for authorized sites, the integrity of downloaded files.
 | 11 | DRM | formats flagged `has_drm` are never offered; DRM errors classified and surfaced; no circumvention code exists | `parses_metadata_and_only_offers_real_presets` |
 | 12 | executing downloads | VELOCITY never executes downloaded files. "Open" on executable-like extensions (`.exe .msi .bat .cmd .ps1 .lnk .js .vbs .scr …`) only reveals the file in Explorer | `risky_extensions` |
 | 13 | secrets in logs/UI | URLs are redacted (query, fragment, userinfo removed) in inspection results, diagnostics and exports; request headers supplied for media (cookies/referer) live only in the backend | `redaction`, app test asserts `sig=SECRET` is not returned |
-| 14 | Tauri capabilities | only `core:default` and `dialog:allow-open`; no fs/shell/http plugins exposed to the webview; strict CSP; `freezePrototype` | config review |
+| 14 | Tauri capabilities | only `core:default` and `dialog:allow-open`; no fs/shell/http plugins exposed to the webview; strict CSP (`script-src 'self'`, no remote origins) | config review |
 | 15 | dev bridge | binds 127.0.0.1 only, random 128-bit token required on every request (header or query), CORS limited to the Vite origins, not shipped in the desktop bundle | e2e suite uses it |
 | 16 | sidecar binaries | release script downloads yt-dlp/FFmpeg from their official release pages and aborts on SHA-256 mismatch | `tools/release-builder/fetch-sidecars.ps1` |
+
+### Note on `freezePrototype`
+
+Tauri's `freezePrototype` hardening was enabled initially and **broke startup**
+(found by launching the real shell: `decimal.js-light`, used by Recharts,
+assigns `toString` on its own prototype object, which throws once
+`Object.prototype` is frozen — the JavaScript "override mistake"). It is
+disabled. The mitigations it adds (prototype-pollution defense) are partly
+covered by the strict CSP, no remote script origins and zod validation of all
+IPC data. Re-enable only together with a chart library that does not assign
+inherited built-ins. `public/boot-errors.js` now shows any startup error
+instead of a blank window.
 
 ## Not implemented yet (tracked)
 

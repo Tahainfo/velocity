@@ -43,7 +43,7 @@ export const DownloadRow = memo(function DownloadRow({ d, compact }: { d: Downlo
           {d.kind === "media" && <span className="text-[10px] uppercase tracking-wider text-iris-400 font-semibold">video</span>}
         </div>
         <div className="mt-2">
-          <ProgressBar pct={pct} live={running && d.state === "downloading"} />
+          <ProgressBar pct={pct ?? (running ? null : 0)} live={running && d.state === "downloading"} />
         </div>
         <div className="mt-1.5 flex items-center gap-x-4 gap-y-1 flex-wrap text-xs text-ink-300 num">
           <span>

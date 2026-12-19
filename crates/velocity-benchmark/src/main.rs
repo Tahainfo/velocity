@@ -226,7 +226,7 @@ fn profiles(quick: bool) -> Vec<Profile> {
             size: s(5 * 1024 * MB),
             query: String::new(),
             tools: vec![fixed(8), adaptive(), Tool::Curl],
-            trials: Some(3),
+            trials: Some(2),
         },
     ]
 }

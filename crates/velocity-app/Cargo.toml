@@ -25,6 +25,7 @@ tracing-subscriber.workspace = true
 url.workspace = true
 uuid.workspace = true
 sysinfo.workspace = true
+cpu-time = "1"
 opener = { version = "0.7", features = ["reveal"] }
 # bridge (dev transport)
 hyper.workspace = true
