@@ -1,0 +1,257 @@
+//! Headless end-to-end test of the application core: queue → engine →
+//! SQLite → events, through the same `dispatch` API the UI uses.
+
+use serde_json::{json, Value};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use velocity_app::{AppCore, EventSink};
+
+#[derive(Default)]
+struct Collect(Mutex<Vec<(String, Value)>>);
+impl EventSink for Collect {
+    fn emit(&self, e: &str, p: Value) {
+        self.0.lock().unwrap().push((e.to_string(), p));
+    }
+}
+
+async fn wait_state(core: &Arc<AppCore>, id: &str, want: &str, secs: u64) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+    loop {
+        let list = core.dispatch("list_downloads", Value::Null).await.unwrap();
+        let d = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == id)
+            .cloned()
+            .unwrap_or(Value::Null);
+        if d["state"] == want {
+            return d;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timeout waiting for {want}, last: {d}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn queue_download_pause_resume_history() {
+    let srv = velocity_bench_server::spawn("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let dl = tempfile::tempdir().unwrap();
+    let sink = Arc::new(Collect::default());
+    let core = AppCore::new(data.path().to_path_buf(), None, None, sink.clone()).unwrap();
+    core.start_background();
+
+    // default policy blocks loopback targets
+    let e = core
+        .dispatch("add_download", json!({"url": srv.url("/file/1000")}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "blocked");
+
+    let mut s = core.dispatch("get_settings", Value::Null).await.unwrap();
+    s["allowPrivateNetwork"] = json!(true);
+    s["downloadDir"] = json!(dl.path().display().to_string());
+    s["maxConcurrentDownloads"] = json!(1);
+    core.dispatch("save_settings", json!({"settings": s}))
+        .await
+        .unwrap();
+
+    let info = core
+        .dispatch(
+            "inspect_url",
+            json!({"url": srv.url("/file/4000000?sig=SECRET")}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(info["totalBytes"], 4000000);
+    assert_eq!(info["acceptsRanges"], true);
+    assert!(
+        !info["finalUrl"].as_str().unwrap().contains("SECRET"),
+        "signed query must be redacted"
+    );
+
+    let size = 12 * 1024 * 1024;
+    let a = core
+        .dispatch(
+            "add_download",
+            json!({"url": srv.url(&format!("/file/{size}?rate=3000000&seed=21"))}),
+        )
+        .await
+        .unwrap();
+    let b = core
+        .dispatch(
+            "add_download",
+            json!({"url": srv.url("/file/2000000?seed=22"), "filename": "../../evil.bin"}),
+        )
+        .await
+        .unwrap();
+    let (a, b) = (
+        a["id"].as_str().unwrap().to_string(),
+        b["id"].as_str().unwrap().to_string(),
+    );
+
+    wait_state(&core, &a, "downloading", 5).await;
+    // max 1 concurrent: b must wait
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let list = core.dispatch("list_downloads", Value::Null).await.unwrap();
+    assert_eq!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == b)
+            .unwrap()["state"],
+        "queued"
+    );
+
+    core.dispatch("pause", json!({"id": a})).await.unwrap();
+    let paused = wait_state(&core, &a, "paused", 10).await;
+    assert!(
+        paused["finalPath"].is_string(),
+        "resolved path persisted for resume"
+    );
+    // b can now run
+    let done_b = wait_state(&core, &b, "completed", 20).await;
+    assert!(
+        done_b["finalPath"]
+            .as_str()
+            .unwrap()
+            .ends_with("_.._evil.bin"),
+        "{}",
+        done_b["finalPath"]
+    );
+    assert!(std::path::Path::new(done_b["finalPath"].as_str().unwrap()).starts_with(dl.path()));
+
+    core.dispatch("resume", json!({"id": a})).await.unwrap();
+    let done_a = wait_state(&core, &a, "completed", 30).await;
+    let path = done_a["finalPath"].as_str().unwrap();
+    assert_eq!(
+        velocity_engine::sha256_file(std::path::Path::new(path)).unwrap(),
+        velocity_fixtures::sha256(21, size)
+    );
+
+    let hist = core
+        .dispatch("history", json!({"limit": 10}))
+        .await
+        .unwrap();
+    assert_eq!(hist.as_array().unwrap().len(), 2);
+    let stats = core.dispatch("stats", Value::Null).await.unwrap();
+    assert_eq!(stats["completed"], 2);
+
+    let ev = sink.0.lock().unwrap();
+    assert!(ev.iter().any(|(e, _)| e == velocity_app::EV_PROGRESS));
+    assert!(ev
+        .iter()
+        .any(|(e, p)| e == velocity_app::EV_NOTIFY && p["kind"] == "completed"));
+    drop(ev);
+
+    core.dispatch("remove", json!({"id": a, "deleteFile": true}))
+        .await
+        .unwrap();
+    assert!(!std::path::Path::new(path).exists());
+    assert_eq!(
+        core.dispatch("list_downloads", Value::Null)
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        core.dispatch("nope", Value::Null).await.unwrap_err().code,
+        "unknown_command"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_recovers_interrupted_downloads() {
+    let srv = velocity_bench_server::spawn("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let size: u64 = 20_000_000;
+    let url = srv.url(&format!("/file/{size}?rate=2000000&seed=31"));
+    let data = tempfile::tempdir().unwrap();
+    let dl = tempfile::tempdir().unwrap();
+    let (data_p, dl_p) = (data.path().to_path_buf(), dl.path().to_path_buf());
+
+    // Session 1 runs on its own runtime, which is then torn down abruptly:
+    // every task dies mid-flight with no pause/flush — like a killed process.
+    let id = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let id = rt.block_on(async {
+            let core = AppCore::new(data_p, None, None, Arc::new(Collect::default())).unwrap();
+            core.start_background();
+            let mut s = core.dispatch("get_settings", Value::Null).await.unwrap();
+            s["allowPrivateNetwork"] = json!(true);
+            s["downloadDir"] = json!(dl_p.display().to_string());
+            s["profile"] = json!("gentle"); // fixed 2 connections: ~4 MB/s, 5 s total
+            core.dispatch("save_settings", json!({"settings": s}))
+                .await
+                .unwrap();
+            let d = core
+                .dispatch("add_download", json!({"url": url}))
+                .await
+                .unwrap();
+            let id = d["id"].as_str().unwrap().to_string();
+            wait_state(&core, &id, "downloading", 5).await;
+            tokio::time::sleep(Duration::from_millis(2600)).await; // >= 2 checkpoints
+            id
+        });
+        rt.shutdown_background();
+        id
+    })
+    .join()
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let sent_before = srv
+        .state
+        .stats
+        .bytes_sent
+        .load(std::sync::atomic::Ordering::Relaxed);
+    assert!(
+        sent_before < size,
+        "session 1 must have been interrupted (sent {sent_before})"
+    );
+
+    // Session 2: fresh core on the same data dir.
+    let core = AppCore::new(
+        data.path().to_path_buf(),
+        None,
+        None,
+        Arc::new(Collect::default()),
+    )
+    .unwrap();
+    core.start_background();
+    let d = wait_state(&core, &id, "paused", 2).await;
+    assert!(d["error"].as_str().unwrap().contains("interrupted"));
+    assert!(d["finalPath"].is_string());
+    core.dispatch("resume", json!({"id": id})).await.unwrap();
+    let d = wait_state(&core, &id, "completed", 30).await;
+    assert_eq!(
+        velocity_engine::sha256_file(std::path::Path::new(d["finalPath"].as_str().unwrap()))
+            .unwrap(),
+        velocity_fixtures::sha256(31, size)
+    );
+    let resent = srv
+        .state
+        .stats
+        .bytes_sent
+        .load(std::sync::atomic::Ordering::Relaxed)
+        - sent_before;
+    // must reuse checkpointed bytes (slack: data in flight since the last checkpoint)
+    assert!(
+        resent < size * 3 / 4,
+        "resume re-downloaded {resent} of {size} bytes"
+    );
+}

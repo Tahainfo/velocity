@@ -1,7 +1,25 @@
 [package]
 name = "velocity-benchmark"
+description = "Reproducible benchmark runner: VELOCITY modes vs external tools under simulated network profiles."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "velocity-bench"
+path = "src/main.rs"
+
 [dependencies]
+velocity-core.workspace = true
+velocity-engine.workspace = true
+velocity-network.workspace = true
+velocity-fixtures.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+reqwest.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

@@ -1,0 +1,40 @@
+[package]
+name = "velocity-app"
+description = "VELOCITY application core: download manager, queue, persistence wiring, command dispatch. Independent of Tauri."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "velocity-bridge"
+path = "src/bin/bridge.rs"
+
+[dependencies]
+velocity-core.workspace = true
+velocity-network.workspace = true
+velocity-engine.workspace = true
+velocity-storage.workspace = true
+velocity-extractor.workspace = true
+velocity-media.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+uuid.workspace = true
+sysinfo.workspace = true
+opener = { version = "0.7", features = ["reveal"] }
+# bridge (dev transport)
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+rand.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+velocity-bench-server.workspace = true
+velocity-fixtures.workspace = true

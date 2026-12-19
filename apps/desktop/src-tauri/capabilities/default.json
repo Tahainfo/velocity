@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Least privilege: core IPC/events for the main window plus the native folder picker. No filesystem, shell or HTTP plugins are exposed to the webview; all file and network work happens in the Rust backend.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open"
+  ]
+}

@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, monospace;
+
+  /* graphite scale */
+  --color-ink-950: #07080b;
+  --color-ink-900: #0b0d12;
+  --color-ink-850: #0f1218;
+  --color-ink-800: #131720;
+  --color-ink-750: #181d28;
+  --color-ink-700: #1f2532;
+  --color-ink-600: #2a3142;
+  --color-ink-500: #3a4357;
+  --color-ink-400: #5b6479;
+  --color-ink-300: #8a93a8;
+  --color-ink-200: #b7bfd0;
+  --color-ink-100: #e4e8f1;
+
+  /* accents */
+  --color-volt-500: #4d8dff;
+  --color-volt-400: #6fa3ff;
+  --color-volt-300: #9cc0ff;
+  --color-iris-500: #8b5cf6;
+  --color-iris-400: #a78bfa;
+  --color-ok-500: #34d399;
+  --color-warn-500: #fbbf24;
+  --color-bad-500: #f87171;
+
+  --radius-card: 14px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-ink-900 text-ink-100 font-sans antialiased;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  input,
+  textarea,
+  .selectable {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-volt-500) 35%, transparent);
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--color-ink-700);
+    border-radius: 10px;
+    border: 3px solid var(--color-ink-900);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-volt-400);
+    outline-offset: 2px;
+  }
+}
+
+@utility num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+@utility accent-gradient {
+  background-image: linear-gradient(90deg, var(--color-volt-500), var(--color-iris-500));
+}
+
+@utility panel {
+  background: linear-gradient(180deg, var(--color-ink-800), color-mix(in srgb, var(--color-ink-800) 70%, var(--color-ink-850)));
+  border: 1px solid var(--color-ink-700);
+  border-radius: var(--radius-card);
+}
+
+@keyframes stripe {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 28px 0;
+  }
+}
+
+@utility progress-live {
+  background-image: linear-gradient(90deg, var(--color-volt-500), var(--color-iris-500)),
+    repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.12) 0 7px, transparent 7px 14px);
+  background-blend-mode: overlay;
+  background-size: 100% 100%, 28px 100%;
+  animation: stripe 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-live {
+    animation: none;
+  }
+}

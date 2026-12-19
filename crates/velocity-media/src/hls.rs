@@ -337,7 +337,7 @@ impl HlsDownloader {
                     Some(r) => r?,
                     None => break,
                 },
-                _ = cancel.wait_for(|c| *c) => return Err(HlsError::Cancelled),
+                _ = async { let _ = cancel.wait_for(|c| *c).await; } => return Err(HlsError::Cancelled),
             }
         }
 

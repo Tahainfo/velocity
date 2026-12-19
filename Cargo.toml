@@ -9,6 +9,7 @@ members = [
     "crates/velocity-media",
     "crates/velocity-fixtures",
     "crates/velocity-benchmark",
+    "crates/velocity-app",
     "tools/benchmark-server",
 ]
 # The Tauri shell is built separately (it needs WebView2/WebKitGTK system libs).

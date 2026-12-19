@@ -1,0 +1,34 @@
+[package]
+name = "velocity-desktop"
+version = "0.1.0"
+description = "VELOCITY desktop shell (Tauri 2). Thin adapter over velocity-app."
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[lib]
+name = "velocity_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+velocity-app = { path = "../../../crates/velocity-app" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+strip = true
+panic = "abort"

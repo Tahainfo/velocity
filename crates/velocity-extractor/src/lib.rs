@@ -201,10 +201,19 @@ pub fn parse_info(json: &str) -> Result<MediaInfo, ExtractError> {
         let acodec = opt_str(f, "acodec");
         let width = opt_f(f, "width").map(|x| x as u32);
         let height = opt_f(f, "height").map(|x| x as u32);
-        // generic extractor often reports unknown codecs as null for muxed files
-        let has_video = codec_present(&vcodec) || (vcodec.is_none() && height.is_some());
-        let has_audio =
-            codec_present(&acodec) || (acodec.is_none() && vcodec.is_none() && height.is_some());
+        // The generic extractor reports direct files with unknown (null) codecs
+        // and often no resolution. Classify those by container instead of
+        // dropping them.
+        let ext = opt_str(f, "ext").unwrap_or_default().to_ascii_lowercase();
+        let unknown = vcodec.is_none() && acodec.is_none();
+        let audio_container = [
+            "m4a", "mp3", "aac", "opus", "ogg", "oga", "flac", "wav", "weba",
+        ]
+        .contains(&ext.as_str());
+        let has_video = codec_present(&vcodec)
+            || (vcodec.is_none() && height.is_some())
+            || (unknown && !audio_container);
+        let has_audio = codec_present(&acodec) || unknown;
         if f.get("has_drm").and_then(|d| d.as_bool()) == Some(true) {
             continue; // never offer DRM formats
         }
@@ -339,6 +348,11 @@ pub struct MediaDownloadRequest {
 }
 
 pub use velocity_media::discover_binary;
+
+/// Resolves when cancellation is requested (no watch guard held across awaits).
+async fn cancelled(rx: &mut watch::Receiver<bool>) {
+    let _ = rx.wait_for(|c| *c).await;
+}
 
 impl YtDlp {
     pub fn discover(
@@ -483,7 +497,7 @@ impl YtDlp {
                     }
                     Ok(Ok(None)) | Ok(Err(_)) => break,
                 },
-                _ = cancel.wait_for(|c| *c) => {
+                _ = cancelled(&mut cancel) => {
                     let _ = child.kill().await;
                     return Err(ExtractError::Cancelled);
                 }
@@ -550,6 +564,21 @@ mod tests {
         );
         let a = i.formats.iter().find(|f| f.format_id == "140").unwrap();
         assert!(a.has_audio && !a.has_video);
+    }
+
+    #[test]
+    fn generic_direct_file_is_offered() {
+        // shape of `yt-dlp -J` for a plain https://host/clip.mp4
+        let i = parse_info(r#"{"id":"clip","title":"clip","extractor_key":"Generic","formats":[{"format_id":"mp4","ext":"mp4","url":"http://x/clip.mp4","protocol":"http"}]}"#).unwrap();
+        assert_eq!(i.formats.len(), 1);
+        assert!(i.formats[0].has_video && i.formats[0].has_audio);
+        assert_eq!(
+            i.presets,
+            vec![QualityPreset::Best, QualityPreset::AudioOnly]
+        );
+        let a = parse_info(r#"{"id":"s","title":"s","formats":[{"format_id":"0","ext":"mp3"}]}"#)
+            .unwrap();
+        assert!(a.formats[0].has_audio && !a.formats[0].has_video);
     }
 
     #[test]

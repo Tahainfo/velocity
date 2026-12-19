@@ -1,0 +1,140 @@
+import { expect, test, type Page } from "@playwright/test";
+import path from "node:path";
+
+const SRV = "http://127.0.0.1:18090";
+/** app URL with the dev-bridge address and token */
+const APP = "/?bridge=http://127.0.0.1:17890&token=e2e";
+const dl = () => path.join(process.env.VELOCITY_E2E_DIR!, "downloads");
+
+async function nav(page: Page, name: string) {
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name }).click();
+}
+
+async function addUrl(page: Page, url: string) {
+  await page.getByLabel("URL", { exact: true }).fill(url);
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+}
+
+test.describe.configure({ mode: "serial" });
+
+test("settings persist and unlock local test server", async ({ page }) => {
+  await page.goto(APP);
+  await nav(page, "Settings");
+  await page.getByLabel("Download folder").fill(dl());
+  await page.getByRole("switch", { name: "Allow local network targets" }).click();
+  await page.locator("#maxConcurrentDownloads").fill("2");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Settings saved")).toBeVisible();
+  await page.reload();
+  await nav(page, "Settings");
+  await expect(page.getByLabel("Download folder")).toHaveValue(dl());
+  await expect(page.getByRole("switch", { name: "Allow local network targets" })).toHaveAttribute("data-state", "checked");
+  await expect(page.locator("#maxConcurrentDownloads")).toHaveValue("2");
+});
+
+test("every screen renders", async ({ page }) => {
+  await page.goto(APP);
+  for (const [nav_, heading] of [
+    ["Dashboard", "Dashboard"],
+    ["Downloads", "Downloads"],
+    ["Video", "Video extractor"],
+    ["Queue", "Queue"],
+    ["History", "History"],
+    ["Performance", "Performance"],
+    ["Settings", "Settings"],
+    ["Diagnostics", "Diagnostics"],
+  ]) {
+    await nav(page, nav_!);
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+  }
+  await expect(page.getByText("FFmpeg").first()).toBeVisible();
+});
+
+test("download with live progress, pause, resume, complete", async ({ page }) => {
+  await page.goto(APP);
+  await nav(page, "Downloads");
+  await addUrl(page, `${SRV}/file/30000000?pool=d41&pool_rate=4000000&seed=41`);
+  const row = page.getByTestId("download-row").filter({ hasText: "fixture-41-30000000.bin" });
+  await expect(row).toHaveAttribute("data-state", "downloading", { timeout: 10_000 });
+  await expect(row.getByText(/\/s$/).first()).toBeVisible(); // live speed rendered
+  await expect(page.getByTestId("sidebar-speed")).not.toHaveText("0 B/s", { timeout: 5000 });
+  await row.getByRole("button", { name: "Pause" }).click();
+  await expect(row).toHaveAttribute("data-state", "paused", { timeout: 10_000 });
+  await row.getByRole("button", { name: "Resume" }).click();
+  await expect(row).toHaveAttribute("data-state", "completed", { timeout: 45_000 });
+  await nav(page, "History");
+  await expect(page.getByTestId("history-row").filter({ hasText: "fixture-41-30000000.bin" })).toBeVisible();
+});
+
+test("cancel and blocked URL error", async ({ page }) => {
+  await page.goto(APP);
+  await nav(page, "Downloads");
+  await addUrl(page, `${SRV}/file/80000000?pool=c42&pool_rate=1000000&seed=42`);
+  const row = page.getByTestId("download-row").filter({ hasText: "fixture-42-80000000.bin" });
+  await expect(row).toHaveAttribute("data-state", "downloading", { timeout: 10_000 });
+  await row.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toHaveAttribute("data-state", "cancelled", { timeout: 10_000 });
+  await page.getByLabel("URL", { exact: true }).fill("file:///etc/passwd"); // non-http is never submittable
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+});
+
+test("queue respects concurrency and reorders", async ({ page }) => {
+  await page.goto(APP);
+  await nav(page, "Queue");
+  await expect(page.getByLabel("Simultaneous downloads")).toBeEnabled();
+  await page.getByLabel("Simultaneous downloads").selectOption("1");
+  await expect(page.getByText("Up to 1 downloads at once")).toBeVisible();
+  await nav(page, "Downloads");
+  await addUrl(page, `${SRV}/file/20000000?pool=q51&pool_rate=1000000&seed=51`);
+  await addUrl(page, `${SRV}/file/20000001?pool=q52&pool_rate=1000000&seed=52`);
+  await nav(page, "Queue");
+  const rows = page.getByTestId("queue-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("queued");
+  await expect(rows.nth(1)).toContainText("20000001");
+  await rows.nth(1).getByRole("button", { name: "Move up" }).click();
+  await expect(rows.nth(0)).toContainText("20000001");
+  // tidy up so later tests are not throttled by these
+  await nav(page, "Downloads");
+  await page.getByRole("button", { name: "Pause all" }).click();
+});
+
+test("video extractor lists real formats and queues a download", async ({ page }) => {
+  await page.goto(APP);
+  await nav(page, "Video");
+  await page.getByLabel("Video URL").fill(`${SRV}/static/clip.mp4`);
+  await page.getByRole("button", { name: "Inspect" }).click();
+  await expect(page.getByTestId("media-title")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("radio", { name: "Best available" })).toBeVisible();
+  await page.getByRole("radio", { name: "Audio only" }).click();
+  await expect(page.getByTestId("media-download")).toContainText("Audio only");
+});
+
+test("UI stays responsive under concurrent downloads", async ({ page }) => {
+  await page.goto(APP);
+  await nav(page, "Queue");
+  await expect(page.getByLabel("Simultaneous downloads")).toBeEnabled();
+  await page.getByLabel("Simultaneous downloads").selectOption("4");
+  await expect(page.getByText("Up to 4 downloads at once")).toBeVisible();
+  await nav(page, "Downloads");
+  for (const s of [61, 62, 63]) {
+    await addUrl(page, `${SRV}/file/40000000?pool=r${s}&pool_rate=3000000&seed=${s}`);
+    await expect(page.getByText("Added to queue").or(page.getByText("Could not add download")).first()).toBeVisible();
+    await expect(page.getByText("Could not add download")).toHaveCount(0);
+  }
+  await expect(page.locator('[data-testid="download-row"][data-state="downloading"]')).toHaveCount(3, { timeout: 10_000 });
+  const times: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const t = Date.now();
+    await nav(page, i % 2 ? "Downloads" : "Performance");
+    await page.getByRole("heading", { level: 1 }).first().waitFor();
+    times.push(Date.now() - t);
+  }
+  times.sort((a, b) => a - b);
+  console.log("navigation latency ms (sorted):", times.join(", "));
+  expect(times[times.length - 1]).toBeLessThan(1000);
+  await nav(page, "Performance");
+  await expect(page.getByTestId("perf-download").first()).toBeVisible();
+  await nav(page, "Downloads");
+  await page.getByRole("button", { name: "Pause all" }).click();
+});

@@ -161,9 +161,22 @@ impl Default for EngineConfig {
     }
 }
 
+/// Cloneable pause/cancel switch for a running download.
+#[derive(Clone)]
+pub struct ControlHandle(Arc<watch::Sender<Control>>);
+
+impl ControlHandle {
+    pub fn pause(&self) {
+        let _ = self.0.send(Control::Pause);
+    }
+    pub fn cancel(&self) {
+        let _ = self.0.send(Control::Cancel);
+    }
+}
+
 pub struct DownloadHandle {
     pub id: DownloadId,
-    control: watch::Sender<Control>,
+    control: Arc<watch::Sender<Control>>,
     pub progress: watch::Receiver<ProgressSnapshot>,
     pub state: watch::Receiver<DownloadState>,
     pub resolved: watch::Receiver<Option<Resolved>>,
@@ -177,6 +190,9 @@ impl DownloadHandle {
     }
     pub fn cancel(&self) {
         let _ = self.control.send(Control::Cancel);
+    }
+    pub fn control_handle(&self) -> ControlHandle {
+        ControlHandle(self.control.clone())
     }
     pub fn snapshot(&self) -> ProgressSnapshot {
         self.progress.borrow().clone()
@@ -240,7 +256,7 @@ impl Engine {
         });
         DownloadHandle {
             id,
-            control: control_tx,
+            control: Arc::new(control_tx),
             progress: progress_rx,
             state: state_rx,
             resolved: resolved_rx,
