@@ -145,12 +145,13 @@ async fn queue_download_pause_resume_history() {
     let stats = core.dispatch("stats", Value::Null).await.unwrap();
     assert_eq!(stats["completed"], 2);
 
-    let ev = sink.0.lock().unwrap();
-    assert!(ev.iter().any(|(e, _)| e == velocity_app::EV_PROGRESS));
-    assert!(ev
-        .iter()
-        .any(|(e, p)| e == velocity_app::EV_NOTIFY && p["kind"] == "completed"));
-    drop(ev);
+    {
+        let ev = sink.0.lock().unwrap();
+        assert!(ev.iter().any(|(e, _)| e == velocity_app::EV_PROGRESS));
+        assert!(ev
+            .iter()
+            .any(|(e, p)| e == velocity_app::EV_NOTIFY && p["kind"] == "completed"));
+    }
 
     core.dispatch("remove", json!({"id": a, "deleteFile": true}))
         .await
