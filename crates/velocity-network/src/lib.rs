@@ -5,6 +5,8 @@ pub mod client;
 pub mod inspect;
 pub mod policy;
 
-pub use client::{build_client, map_reqwest_error, ClientConfig};
-pub use inspect::inspect;
+pub use client::{
+    build_client, is_stale_connection, map_reqwest_error, send_idempotent, ClientConfig,
+};
+pub use inspect::{inspect, inspect_open};
 pub use policy::NetworkPolicy;

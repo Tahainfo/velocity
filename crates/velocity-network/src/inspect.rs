@@ -42,7 +42,76 @@ pub async fn inspect(
     } else {
         resp
     };
-    info_from_probe(resp)
+    info_from_probe(&resp)
+}
+
+/// Inspect **and** start the download in one round trip.
+///
+/// Asks for `bytes=0-` so the response is the body from byte 0 onward. The
+/// caller can stream it as the first segment instead of dropping it and
+/// asking again (the plain [`inspect`] probe costs one extra round trip
+/// before any data flows). Returns the response only when it really starts
+/// at byte 0 (`206 bytes 0-…` or a `200` full body).
+///
+/// Some servers answer `bytes=0-` with `200` although they serve ranges
+/// (`Accept-Ranges: bytes`). Only in that case a second, tiny `bytes=0-0`
+/// probe settles range support, so parallel downloading is not lost.
+pub async fn inspect_open(
+    client: &Client,
+    policy: &NetworkPolicy,
+    url: &str,
+    headers: &[(String, String)],
+) -> Result<(RemoteInfo, Option<Response>), VelocityError> {
+    let parsed = policy
+        .parse_and_check(url)
+        .map_err(|v| VelocityError::Blocked(v.0))?;
+    let get = |range: Option<&str>| {
+        let mut r = client
+            .get(parsed.clone())
+            .header(header::ACCEPT_ENCODING, "identity");
+        for (k, v) in headers {
+            r = r.header(k.as_str(), v.as_str());
+        }
+        if let Some(range) = range {
+            r = r.header(header::RANGE, range);
+        }
+        r
+    };
+    let mut resp = crate::send_idempotent(get(Some("bytes=0-")))
+        .await
+        .map_err(map_reqwest_error)?;
+    if resp.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+        resp = crate::send_idempotent(get(None))
+            .await
+            .map_err(map_reqwest_error)?;
+    }
+    let mut info = info_from_probe(&resp)?;
+    let advertises = resp
+        .headers()
+        .get(header::ACCEPT_RANGES)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("bytes"));
+    if resp.status() == StatusCode::OK && advertises && info.total_bytes.is_some() {
+        if let Ok(probe) = crate::send_idempotent(get(Some("bytes=0-0"))).await {
+            if probe.status() == StatusCode::PARTIAL_CONTENT {
+                if let Ok(i) = info_from_probe(&probe) {
+                    if i.total_bytes == info.total_bytes {
+                        info.accepts_ranges = true;
+                    }
+                }
+            }
+        }
+    }
+    let starts_at_zero = match resp.status() {
+        StatusCode::PARTIAL_CONTENT => resp
+            .headers()
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_content_range)
+            .is_some_and(|(a, _, _)| a == 0),
+        s => s.is_success(),
+    };
+    Ok((info, starts_at_zero.then_some(resp)))
 }
 
 pub fn status_error(resp: &Response) -> VelocityError {
@@ -80,12 +149,12 @@ pub fn parse_content_range(v: &str) -> Option<(u64, u64, Option<u64>)> {
     Some((a, b, total))
 }
 
-fn info_from_probe(resp: Response) -> Result<RemoteInfo, VelocityError> {
+fn info_from_probe(resp: &Response) -> Result<RemoteInfo, VelocityError> {
     let status = resp.status();
     let final_url = resp.url().to_string();
     let (total, ranges) = match status {
         StatusCode::PARTIAL_CONTENT => {
-            let cr = header_str(&resp, header::CONTENT_RANGE)
+            let cr = header_str(resp, header::CONTENT_RANGE)
                 .ok_or_else(|| VelocityError::Protocol("206 without Content-Range".into()))?;
             let (a, _b, total) = parse_content_range(&cr)
                 .ok_or_else(|| VelocityError::Protocol(format!("bad Content-Range '{cr}'")))?;
@@ -97,10 +166,10 @@ fn info_from_probe(resp: Response) -> Result<RemoteInfo, VelocityError> {
             (total, total.is_some())
         }
         s if s.is_success() => (resp.content_length(), false),
-        _ => return Err(status_error(&resp)),
+        _ => return Err(status_error(resp)),
     };
 
-    let suggested_filename = header_str(&resp, header::CONTENT_DISPOSITION)
+    let suggested_filename = header_str(resp, header::CONTENT_DISPOSITION)
         .and_then(|cd| filename_from_content_disposition(&cd))
         .or_else(|| filename_from_url(&final_url));
 
@@ -108,9 +177,9 @@ fn info_from_probe(resp: Response) -> Result<RemoteInfo, VelocityError> {
         final_url,
         total_bytes: total,
         accepts_ranges: ranges,
-        etag: header_str(&resp, header::ETAG),
-        last_modified: header_str(&resp, header::LAST_MODIFIED),
-        content_type: header_str(&resp, header::CONTENT_TYPE),
+        etag: header_str(resp, header::ETAG),
+        last_modified: header_str(resp, header::LAST_MODIFIED),
+        content_type: header_str(resp, header::CONTENT_TYPE),
         suggested_filename,
     })
     // `resp` dropped here: any unread body closes the connection.

@@ -16,8 +16,14 @@ use velocity_core::SchedulerDecision;
 
 const GAIN: f64 = 1.10;
 const BIG_GAIN: f64 = 1.5;
-const CEILING_TTL_WINDOWS: u32 = 20;
-const REPROBE_EVERY: u32 = 10;
+// Ceilings and re-probing are wall-clock based so that changing the
+// measurement window does not change how often a server is re-tested.
+/// After "more connections did not help": don't retry that level for this long.
+const REVERT_CEILING_MS: u64 = 15_000;
+/// After a 429/503: the server told us its limit; respect it for this long.
+const RATE_LIMIT_CEILING_MS: u64 = 60_000;
+/// While holding steady, try one more connection this often.
+const REPROBE_EVERY_MS: u64 = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Last {
@@ -37,8 +43,9 @@ pub struct AdaptiveController {
     settle: bool,
     /// When false the caller (engine) handles settling by wall-clock time.
     internal_settle: bool,
-    ceiling: Option<(usize, u32)>, // (level, windows remaining)
+    ceiling: Option<(usize, u64)>, // (level, until_ms)
     hold_windows: u32,
+    last_change_ms: u64,
     probed: bool,
 }
 
@@ -57,6 +64,7 @@ impl AdaptiveController {
             internal_settle: true,
             ceiling: None,
             hold_windows: 0,
+            last_change_ms: 0,
             probed: false,
         }
     }
@@ -103,6 +111,7 @@ impl AdaptiveController {
         self.last = last;
         self.settle = self.internal_settle;
         self.hold_windows = 0;
+        self.last_change_ms = now_ms;
         Some(d)
     }
 
@@ -113,8 +122,12 @@ impl AdaptiveController {
         work_cap: usize,
         now_ms: u64,
     ) -> Option<SchedulerDecision> {
-        if let Some((lvl, ttl)) = self.ceiling {
-            self.ceiling = if ttl <= 1 { None } else { Some((lvl, ttl - 1)) };
+        if let Some((lvl, until)) = self.ceiling {
+            self.ceiling = if now_ms >= until {
+                None
+            } else {
+                Some((lvl, until))
+            };
         }
         if self.settle {
             self.settle = false;
@@ -159,8 +172,10 @@ impl AdaptiveController {
                     None
                 } else {
                     // Not worth it: release the extra connections.
-                    self.ceiling =
-                        Some((self.target.saturating_sub(1).max(from), CEILING_TTL_WINDOWS));
+                    self.ceiling = Some((
+                        self.target.saturating_sub(1).max(from),
+                        now_ms + REVERT_CEILING_MS,
+                    ));
                     self.baseline = Some(base.max(tput));
                     self.change(
                         from,
@@ -187,7 +202,9 @@ impl AdaptiveController {
                 });
                 self.last = Last::None;
                 let first = !self.probed;
-                if (first || shifted || self.hold_windows.is_multiple_of(REPROBE_EVERY))
+                if (first
+                    || shifted
+                    || now_ms.saturating_sub(self.last_change_ms) >= REPROBE_EVERY_MS)
                     && self.target < cap
                 {
                     self.probed = true;
@@ -218,21 +235,33 @@ impl AdaptiveController {
     }
 
     /// Server signalled overload (429 / 503).
+    ///
+    /// Right after a step up (not yet evaluated) the previous level is known
+    /// to have worked without 429s, so go back exactly there: halving would
+    /// turn "limit is 4, probed 5" into 2 connections for the next minute.
+    /// A 429 at a level that was already running means the server's limit
+    /// changed or is unknown: halve.
     pub fn on_rate_limited(&mut self, now_ms: u64, tput: f64) -> Option<SchedulerDecision> {
-        let to = (self.target / 2).max(self.min.min(self.target)).max(1);
-        self.ceiling = Some((to, CEILING_TTL_WINDOWS * 2));
+        let (to, reason) = match self.last {
+            Last::Increase { from } if from < self.target => (
+                from,
+                format!(
+                    "server rate-limited (429/503) at {}: back to {from}",
+                    self.target
+                ),
+            ),
+            _ => (
+                (self.target / 2).max(self.min.min(self.target)).max(1),
+                "server rate-limited (429/503): halving connections".to_string(),
+            ),
+        };
+        self.ceiling = Some((to, now_ms + RATE_LIMIT_CEILING_MS));
         self.baseline = None;
-        self.change(
-            to,
-            Last::Decrease,
-            now_ms,
-            tput,
-            "server rate-limited (429/503): halving connections".into(),
-        )
-        .or_else(|| {
-            self.ceiling = Some((self.target, CEILING_TTL_WINDOWS * 2));
-            None
-        })
+        self.change(to, Last::Decrease, now_ms, tput, reason)
+            .or_else(|| {
+                self.ceiling = Some((self.target, now_ms + RATE_LIMIT_CEILING_MS));
+                None
+            })
     }
 }
 
@@ -283,10 +312,50 @@ mod tests {
     }
 
     #[test]
+    fn rate_limit_ceiling_is_wall_clock_not_window_count() {
+        // 250 ms windows: the old window-count ceiling expired after 10 s
+        let mut c = AdaptiveController::new(1, 32, Some(8));
+        c.on_rate_limited(0, 4e6).unwrap();
+        let mut peak = 0;
+        let mut t = 0;
+        while t < 59_000 {
+            c.on_window(1e9, 1000, t); // throughput looks great; ceiling must still hold
+            peak = peak.max(c.target());
+            t += 250;
+        }
+        assert!(
+            peak <= 4,
+            "climbed to {peak} within the 60 s rate-limit ceiling"
+        );
+        let mut probed = 0;
+        for _ in 0..80 {
+            c.on_window(1e9, 1000, t);
+            probed = probed.max(c.target());
+            t += 250;
+        }
+        // flat throughput: it tries more once the ceiling expires, then reverts
+        assert!(probed > 4, "should re-probe once the ceiling expires");
+    }
+
+    #[test]
     fn sheds_connections_when_work_runs_out() {
         let mut c = AdaptiveController::new(1, 32, Some(16));
         c.on_window(1e6, 1000, 0); // settle
         let d = c.on_window(1e6, 3, 1000).unwrap();
         assert_eq!(d.to, 3);
+    }
+
+    #[test]
+    fn rate_limit_after_probe_returns_to_last_good_level() {
+        let mut c = AdaptiveController::new(2, 16, None);
+        // state after a probe 4 -> 5 that has not been evaluated yet
+        c.target = 5;
+        c.last = Last::Increase { from: 4 };
+        let d = c.on_rate_limited(750, 20.0).unwrap();
+        assert_eq!((d.from, d.to), (5, 4), "known-good level, not 5/2");
+        // a 429 while steady at 4 halves
+        c.last = Last::None;
+        let d = c.on_rate_limited(1000, 20.0).unwrap();
+        assert_eq!(d.to, 2);
     }
 }

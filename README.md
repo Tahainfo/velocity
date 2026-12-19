@@ -24,7 +24,9 @@ desktop UI built with Tauri 2 + React.
   are reconciled with the actual partial file and discarded if the source
   changed.
 * **Video**: real formats from yt-dlp (DRM formats hidden), presets only when
-  achievable, merge/remux without re-encoding, native concurrent HLS VOD.
+  achievable, merge/remux without re-encoding; HLS/DASH through yt-dlp with
+  concurrent fragments. (A native HLS downloader exists in `velocity-media`
+  and is tested, but the app does not use it yet.)
 * **Security**: SSRF protection on URL, every redirect and every DNS answer;
   filename sanitization; no shell; downloaded executables are never launched.
 

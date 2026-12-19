@@ -302,6 +302,9 @@ struct Ctx {
     rate_limited: AtomicU64,
     started: Instant,
     first_byte_ms: OnceLock<u64>,
+    /// The inspection response, still open at byte 0: whoever claims the
+    /// range starting at 0 streams it instead of making a new request.
+    preopened: Mutex<Option<reqwest::Response>>,
     /// worker → main loop: something needs attention now (e.g. a 429)
     wake: tokio::sync::Notify,
     /// main loop → workers: the connection target changed
@@ -343,12 +346,23 @@ impl Job {
         *self.control.borrow()
     }
 
-    async fn inspect_with_retry(&mut self) -> Result<RemoteInfo, VelocityError> {
+    /// Returns the inspection result, the open response (see `inspect_open`)
+    /// and how many times inspection was retried (counted in the outcome).
+    async fn inspect_with_retry(
+        &mut self,
+    ) -> Result<(RemoteInfo, Option<reqwest::Response>, u64), VelocityError> {
         let policy = self.req.options.retry.clone();
         let mut attempt = 0;
         loop {
-            match self.engine.inspect(&self.req.url).await {
-                Ok(i) => return Ok(i),
+            let r = velocity_network::inspect_open(
+                &self.engine.client,
+                &self.engine.policy,
+                &self.req.url,
+                &self.req.headers,
+            )
+            .await;
+            match r {
+                Ok((info, body)) => return Ok((info, body, attempt as u64)),
                 Err(e) if e.class() != ErrorClass::Permanent && attempt < policy.max_attempts => {
                     let d = policy.delay(attempt, e.retry_after_ms());
                     tracing::warn!(error = %e, delay_ms = d.as_millis() as u64, "inspection failed, retrying");
@@ -403,7 +417,7 @@ impl Job {
     async fn run(mut self) -> Result<DownloadOutcome, VelocityError> {
         let started = Instant::now();
         let _ = self.state.send(DownloadState::Inspecting);
-        let remote = self.inspect_with_retry().await?;
+        let (remote, probe_body, inspect_retries) = self.inspect_with_retry().await?;
         let paths = self.resolve_paths(&remote)?;
         let opts = self.req.options.clone();
 
@@ -472,10 +486,14 @@ impl Job {
             live: AtomicUsize::new(0),
             target: AtomicUsize::new(1),
             fetched: AtomicU64::new(0),
-            retries: AtomicU64::new(0),
+            retries: AtomicU64::new(inspect_retries),
             rate_limited: AtomicU64::new(0),
             started,
             first_byte_ms: OnceLock::new(),
+            // only useful if byte 0 still has to be downloaded
+            preopened: Mutex::new(
+                probe_body.filter(|_| !done.contains_range(ByteRange::new(0, 1))),
+            ),
             wake: tokio::sync::Notify::new(),
             target_changed: tokio::sync::Notify::new(),
         });
@@ -575,6 +593,18 @@ impl Job {
                     ema * 0.7 + inst * 0.3
                 };
                 last_tick = (now, fetched);
+                if ctx.ranged {
+                    // Split a range only if its second half would still take
+                    // several round trips at the current per-connection rate.
+                    let live = ctx.live.load(Acquire).max(1) as f64;
+                    let ttfb_s = ctx.first_byte_ms.get().copied().unwrap_or(0) as f64 / 1000.0;
+                    let worth = if ttfb_s > 0.0 && ema > 0.0 {
+                        (ema / live * ttfb_s * 8.0) as u64
+                    } else {
+                        u64::MAX
+                    };
+                    ctx.pool.lock().unwrap().set_split_threshold(worth);
+                }
                 let downloaded = resumed + fetched;
                 let _ = self.progress.send(ProgressSnapshot {
                     downloaded_bytes: downloaded,
@@ -980,29 +1010,44 @@ async fn stream_once(
     stop: &mut watch::Receiver<bool>,
 ) -> Result<SegEnd, StreamErr> {
     let read_timeout = Duration::from_millis(ctx.opts.read_timeout_ms);
-    let mut req = ctx
-        .client
-        .get(&ctx.url)
-        .header(header::ACCEPT_ENCODING, "identity");
-    for (k, v) in &ctx.headers {
-        req = req.header(k.as_str(), v.as_str());
-    }
-    let end_now = ctx.pool.lock().unwrap().end_of(id);
-    if ctx.ranged {
-        req = req.header(header::RANGE, ByteRange::new(start, end_now).http_header());
-    }
-    let resp = tokio::select! {
-        r = timeout(read_timeout, req.send()) => r,
-        _ = stopped(stop) => return Ok(SegEnd::Stopped),
+    // The inspection response is already open at byte 0: use it (saves a
+    // round trip before the first byte). Otherwise make a request.
+    let probe = if start == 0 {
+        ctx.preopened.lock().unwrap().take()
+    } else {
+        None
     };
-    let resp = match resp {
-        Err(_) => return Err((VelocityError::Timeout("no response headers".into()), false)),
-        Ok(Err(e)) => return Err((map_reqwest_error(e), false)),
-        Ok(Ok(r)) => r,
+    let from_probe = probe.is_some();
+    let resp = match probe {
+        Some(r) => r,
+        None => {
+            let mut req = ctx
+                .client
+                .get(&ctx.url)
+                .header(header::ACCEPT_ENCODING, "identity");
+            for (k, v) in &ctx.headers {
+                req = req.header(k.as_str(), v.as_str());
+            }
+            let end_now = ctx.pool.lock().unwrap().end_of(id);
+            if ctx.ranged {
+                req = req.header(header::RANGE, ByteRange::new(start, end_now).http_header());
+            }
+            let resp = tokio::select! {
+                r = timeout(read_timeout, velocity_network::send_idempotent(req)) => r,
+                _ = stopped(stop) => return Ok(SegEnd::Stopped),
+            };
+            match resp {
+                Err(_) => {
+                    return Err((VelocityError::Timeout("no response headers".into()), false))
+                }
+                Ok(Err(e)) => return Err((map_reqwest_error(e), false)),
+                Ok(Ok(r)) => r,
+            }
+        }
     };
 
     let mut skip = 0u64;
-    if ctx.ranged {
+    if ctx.ranged && !from_probe {
         if resp.status() != StatusCode::PARTIAL_CONTENT {
             return Err(if resp.status().is_success() {
                 (

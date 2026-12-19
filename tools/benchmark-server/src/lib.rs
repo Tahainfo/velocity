@@ -14,12 +14,15 @@
 //! | `no_length=1` | chunked body without `Content-Length` (implies ranges=0)          |
 //! | `max_conns`   | concurrent body streams allowed per pool; extra → 429             |
 //! | `err_rate`    | probability of a 500 response                                     |
+//! | `err_times`   | the first N requests of this pool get a 500                       |
 //! | `cut_rate`    | probability a body is cut mid-way                                 |
 //! | `cut_after`   | cut each body after this many bytes...                            |
 //! | `cut_times`   | ...but only for the first N bodies of this pool                   |
 //! | `etag`        | static ETag value (default derived from seed/size)                |
 //! | `etag_rotate=1` | ETag changes on every request (content "changes")              |
 //! | `no_validators=1` | send neither ETag nor Last-Modified                          |
+//! | `open_range_200=1` | answer `bytes=0-` with a full `200` (still serves other ranges) |
+//! | `require_header=K:V` | 403 unless the request carries header K with value V       |
 //!
 //! `GET /redirect/<n>/<rest>` redirects n times then to `/<rest>`.
 //! `GET /sha256/<bytes>?seed=` returns the expected SHA-256.
@@ -81,6 +84,7 @@ struct PoolState {
     bucket: Option<Arc<Bucket>>,
     active: Arc<AtomicUsize>,
     bodies: AtomicU64,
+    file_requests: AtomicU64,
 }
 
 #[derive(Default)]
@@ -349,10 +353,19 @@ async fn serve_file(
     let seed = qnum(q, "seed").unwrap_or(1.0) as u64;
     let pool_name = q.get("pool").cloned().unwrap_or_else(|| "default".into());
     let pool = st.pool(&pool_name, qnum(q, "pool_rate").filter(|r| *r > 0.0));
+    if let Some((k, v)) = q.get("require_header").and_then(|r| r.split_once(':')) {
+        if req.headers().get(k).and_then(|h| h.to_str().ok()) != Some(v) {
+            return full(StatusCode::FORBIDDEN, "missing required header");
+        }
+    }
     if let Some(ms) = qnum(q, "latency_ms") {
         tokio::time::sleep(Duration::from_millis(ms as u64)).await;
     }
-    if qnum(q, "err_rate").is_some_and(|p| rand::thread_rng().gen_bool(p.clamp(0.0, 1.0))) {
+    let req_no = pool.file_requests.fetch_add(1, Relaxed);
+    let forced_err = qnum(q, "err_times").is_some_and(|n| (req_no as f64) < n);
+    if forced_err
+        || qnum(q, "err_rate").is_some_and(|p| rand::thread_rng().gen_bool(p.clamp(0.0, 1.0)))
+    {
         st.stats.errors_500.fetch_add(1, Relaxed);
         return full(StatusCode::INTERNAL_SERVER_ERROR, "injected error");
     }

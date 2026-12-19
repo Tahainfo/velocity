@@ -83,6 +83,57 @@ Results go to `benchmarks/results/run-<unix time>/` (`results.json`,
 `trials.csv`, `summary.md`). Do not run benchmarks while compiling or running
 other CPU-heavy work; the unthrottled profiles are CPU-bound.
 
+Every tool, VELOCITY included, runs as a separate process
+(`velocity-dl`, `curl`, `aria2c`, Chrome via Playwright), so per-tool CPU time
+and peak RSS are measured the same way (unix only; on Windows those columns
+are empty). Tools that are not installed are skipped and listed as
+`unavailable_tools` in `results.json`.
+
+```bash
+# competitive lab (comp-* profiles): VELOCITY vs aria2 vs curl vs Chrome
+sudo apt-get install -y aria2                # aria2c 1.37
+export VELOCITY_CHROME_SCRIPT=$PWD/tools/bench-browser/chrome-download.mjs
+./target/release/velocity-bench --only comp-small-1m,comp-home-100m,comp-high-latency,comp-per-conn-capped,comp-single-conn-server,comp-conn-limited,comp-unstable,comp-resume,comp-4-simultaneous,comp-large-1g
+# restrict tools
+VELOCITY_BENCH_TOOLS=velocity-adaptive,aria2-x16 ./target/release/velocity-bench --only comp-conn-limited
+```
+
+### `velocity-dl` (engine CLI)
+
+```bash
+./target/release/velocity-dl get  <url> --dir D [--name N] [--conns N|adaptive] [--sha256 HEX] [--allow-private]
+./target/release/velocity-dl probe <url>
+./target/release/velocity-dl media <url> --dir D [--preset best|p1080|p720|p480|audio_only] [--selector S] [--subs]
+```
+
+Progress goes to stderr; one JSON line with the outcome (bytes, sha256,
+elapsed, peak rate, connections, retries, controller decisions) to stdout.
+Exit code 0 ok, 1 failure, 2 usage. Interrupted downloads resume when the same
+command is run again.
+
+## Windows validation
+
+`tools/windows/validate.ps1` (Windows PowerShell 5.1, no admin needed except
+for `-InstallPrereqs` installers) runs the whole validation on a real Windows
+machine and writes `validation\run-<time>\` (`summary.md`, `summary.json`, one
+log per step):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\windows\validate.ps1 -InstallPrereqs   # first time
+powershell -ExecutionPolicy Bypass -File tools\windows\validate.ps1                   # later runs
+# switches: -Quick -SkipTauri -SkipMedia -SkipE2E -SkipInternetBench -InstallApp:$false
+```
+
+Steps: prerequisites (Rust MSVC, Node, pnpm, MSVC build tools, WebView2,
+FFmpeg, yt-dlp, aria2, curl, browsers, IDM/XDM/Motrix detection) → fmt,
+clippy, `cargo test` → local downloads (single stream, parallel, adaptive,
+kill -9 and resume, non-ASCII path with spaces, SSRF blocks, HTTPS with an
+official SHA-256) → a short internet benchmark against curl/aria2 → media
+(YouTube, Vimeo, HLS and DASH public test streams: audio-only, video-only,
+merged, subtitles) → frontend typecheck/build and Playwright with the
+installed Chrome/Edge → `pnpm tauri build`, silent NSIS install, two app
+launches (restart), database and log checks. It never uploads anything.
+
 ## Logging
 
 The desktop app writes `velocity.log` in the app log directory

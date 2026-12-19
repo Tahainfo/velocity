@@ -117,7 +117,9 @@ function Step([string]$Name, [scriptblock]$Body) {
 function Ver([string]$exe, [string]$arg = '--version') {
   $p = Resolve-Exe $exe
   if (-not $p) { return $null }
-  try { return ((& $p $arg 2>&1 | Select-Object -First 1) | Out-String).Trim() } catch { return "present ($p)" }
+  # Windows PowerShell 5.1 wraps native stderr lines in ErrorRecords; "$_"
+  # turns either kind of line back into its plain text.
+  try { return ((& $p $arg 2>&1 | Select-Object -First 1 | ForEach-Object { "$_" }) -join '').Trim() } catch { return "present ($p)" }
 }
 
 function Get-Json([string]$text) {

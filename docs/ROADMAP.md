@@ -5,7 +5,9 @@ Status legend: ✅ implemented and tested · 🟡 implemented, not fully tested 
 
 ## Release candidate gaps (priority order)
 
-1. 🚫 **Build and run on Windows.** All code targets Windows, but this
+1. 🟡 **Build and run on Windows.** `tools/windows/validate.ps1` automates
+   the full check; see the latest `validation/run-*/summary.md` for what has
+   actually passed on a real machine. Before phase 2: All code targets Windows, but this
    session had no Windows machine and could not download the Windows Rust
    standard library. The Tauri shell **was** compiled (0 warnings) and
    launched on Linux/WebKitGTK: UI rendered, IPC + events worked, SSRF
@@ -15,11 +17,14 @@ Status legend: ✅ implemented and tested · 🟡 implemented, not fully tested 
 2. 🚫 **Verify real platform extraction** (YouTube, TikTok, Instagram,
    Facebook, X, Vimeo, Reddit, Dailymotion, Twitch) with content you are
    authorized to download. Only the generic extractor was verified here.
-3. ⛔ **Benchmark against IDM, XDM, Motrix, aria2 and browsers** on Windows
-   (none was installable in the Linux sandbox; aria2 could not be fetched).
-4. ⛔ **Probe-connection reuse**: request `bytes=0-` for inspection and keep the
-   body as worker #1. Removes one round trip (measured ~1–2 % slower than curl
-   on single-stream transfers today).
+3. 🔶 **Benchmark against IDM, XDM, Motrix, aria2 and browsers.** Phase 2
+   lab compares VELOCITY with aria2 1.37, curl and headless Chrome on Linux
+   (BENCHMARKS.md §8). IDM/XDM/Motrix have no command-line interface for
+   unattended runs and were not installed; Edge was not available. The
+   Windows script benchmarks curl and aria2 against one public file.
+4. ✅ **Probe-connection reuse** (phase 2): inspection requests `bytes=0-`
+   and the body becomes worker #1's stream. 1 MiB at 30 ms TTFB: 0.10 s →
+   0.07 s (see BENCHMARKS.md §7).
 5. ⛔ **Browser extensions** (`extensions/browser/{chromium,firefox}`):
    capture download links / media pages and hand them to the app via native
    messaging (no local HTTP port).

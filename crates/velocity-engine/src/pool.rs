@@ -25,6 +25,11 @@ pub struct WorkPool {
     active: HashMap<u64, Active>,
     /// A range is only split if both halves would be at least this large.
     min_split: u64,
+    /// Smallest remaining range that may be split right now (≤ 2 × min_split).
+    /// Lowered at runtime when connections are slow: halving a range that will
+    /// take many round trips to finish is worth a new request even if the
+    /// halves are smaller than `min_split` (tail latency on capped servers).
+    split_at: u64,
     pub steals: u64,
 }
 
@@ -34,8 +39,17 @@ impl WorkPool {
             pending: gaps.into_iter().filter(|r| !r.is_empty()).collect(),
             active: HashMap::new(),
             min_split: min_split.max(1),
+            split_at: min_split.max(1).saturating_mul(2),
             steals: 0,
         }
+    }
+
+    /// Allow splitting ranges of at least `bytes` remaining, clamped to
+    /// [min_split / 2, 2 × min_split] (pieces never below min_split / 4).
+    pub fn set_split_threshold(&mut self, bytes: u64) {
+        let hi = self.min_split.saturating_mul(2);
+        let lo = (self.min_split / 2).max(1);
+        self.split_at = bytes.clamp(lo, hi);
     }
 
     /// Claim work for `worker`. Returns the assigned range.
@@ -56,7 +70,7 @@ impl WorkPool {
             .iter()
             .max_by_key(|(_, a)| a.end.saturating_sub(a.pos))?;
         let remaining = a.end.saturating_sub(a.pos);
-        if a.end == u64::MAX || remaining < self.min_split.saturating_mul(2) {
+        if a.end == u64::MAX || remaining < self.split_at {
             return None;
         }
         let mut mid = a.pos + remaining / 2;
@@ -141,15 +155,16 @@ impl WorkPool {
     /// Whether a new worker could get something to do right now.
     pub fn has_claimable(&self) -> bool {
         !self.pending.is_empty()
-            || self.active.values().any(|a| {
-                a.end != u64::MAX && a.end.saturating_sub(a.pos) >= self.min_split.saturating_mul(2)
-            })
+            || self
+                .active
+                .values()
+                .any(|a| a.end != u64::MAX && a.end.saturating_sub(a.pos) >= self.split_at)
     }
 
     /// Upper bound on useful parallelism given what is left.
     pub fn useful_parallelism(&self) -> usize {
         let r = self.remaining();
-        ((r / self.min_split.max(1)) as usize).max(1)
+        ((r / (self.split_at / 2).max(1)) as usize).max(1)
     }
 }
 
@@ -176,6 +191,31 @@ mod tests {
         }
         assert!(p.active.values().all(|a| a.end - a.pos < 2 << 20));
         assert_eq!(p.remaining(), 10 << 20);
+    }
+
+    #[test]
+    fn split_threshold_lowers_only_within_bounds() {
+        let mut p = WorkPool::new(vec![ByteRange::new(0, 1536 << 10)], 1 << 20);
+        p.claim(1).unwrap();
+        // 1.5 MiB remaining < 2 × 1 MiB: not split by default
+        assert!(!p.has_claimable());
+        assert!(p.claim(2).is_none());
+        // slow connections: splitting 1.5 MiB is worth it
+        p.set_split_threshold(700 << 10);
+        let b = p.claim(2).unwrap();
+        assert!(b.len() >= 512 << 10);
+        assert_eq!(p.remaining(), 1536 << 10);
+        // never below min_split / 2 total (pieces ≥ min_split / 4)
+        p.set_split_threshold(1);
+        let mut n = 3;
+        while p.claim(n).is_some() {
+            n += 1;
+        }
+        assert!(p.active.values().all(|a| a.end - a.pos >= 256 << 10));
+        // never above the default either
+        p.set_split_threshold(u64::MAX);
+        assert_eq!(p.split_at, 2 << 20);
+        assert_eq!(p.remaining(), 1536 << 10);
     }
 
     #[test]

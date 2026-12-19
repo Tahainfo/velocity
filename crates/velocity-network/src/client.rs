@@ -116,3 +116,43 @@ fn format_chain(e: &dyn StdError) -> String {
     }
     s
 }
+
+/// True if `e` means a pooled keep-alive connection was already closed by the
+/// server when the request was written ("connection closed before message
+/// completed"). The request never reached the server, so it is safe to send
+/// it again at once on a fresh connection; this is a client-side race, not a
+/// server failure, and must not use up the retry budget.
+pub fn is_stale_connection(e: &reqwest::Error) -> bool {
+    let mut src: Option<&(dyn StdError + 'static)> = Some(e);
+    while let Some(s) = src {
+        if let Some(h) = s.downcast_ref::<hyper::Error>() {
+            return h.is_incomplete_message();
+        }
+        src = s.source();
+    }
+    false
+}
+
+/// `send()` that resends once, immediately, when the connection was closed
+/// before any response arrived (usually a stale pooled keep-alive
+/// connection; see [`is_stale_connection`]). Like browsers, only one such
+/// free resend: a server that keeps closing connections goes through the
+/// normal, counted, backed-off retry path.
+/// Only for idempotent requests without a streaming body (GET/HEAD).
+pub async fn send_idempotent(
+    rb: reqwest::RequestBuilder,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let mut tries = 0;
+    loop {
+        let Some(this) = rb.try_clone() else {
+            return rb.send().await;
+        };
+        match this.send().await {
+            Err(e) if tries < 1 && is_stale_connection(&e) => {
+                tries += 1;
+                tracing::debug!("stale pooled connection, resending");
+            }
+            r => return r,
+        }
+    }
+}

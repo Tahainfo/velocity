@@ -31,6 +31,7 @@ struct Args {
     no_hash: bool,
     buffer_kb: Option<usize>,
     window_ms: Option<u64>,
+    min_seg_kb: Option<u64>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -51,6 +52,7 @@ fn parse() -> Result<Args, String> {
         no_hash: false,
         buffer_kb: None,
         window_ms: None,
+        min_seg_kb: None,
     };
     while let Some(f) = it.next() {
         let mut val = || it.next().ok_or(format!("{f} needs a value"));
@@ -65,6 +67,7 @@ fn parse() -> Result<Args, String> {
             "--subs" => a.subs = true,
             "--no-hash" => a.no_hash = true,
             "--buffer-kb" => a.buffer_kb = Some(val()?.parse().map_err(|_| "bad --buffer-kb")?),
+            "--min-seg-kb" => a.min_seg_kb = Some(val()?.parse().map_err(|_| "bad --min-seg-kb")?),
             "--window-ms" => a.window_ms = Some(val()?.parse().map_err(|_| "bad --window-ms")?),
             other => return Err(format!("unknown flag {other}")),
         }
@@ -127,6 +130,9 @@ async fn get(a: &Args, policy: NetworkPolicy) -> Result<serde_json::Value, Strin
     if let Some(kb) = a.buffer_kb {
         r.options.write_buffer_bytes = kb * 1024;
     }
+    if let Some(kb) = a.min_seg_kb {
+        r.options.min_segment_bytes = kb * 1024;
+    }
     if let Some(ms) = a.window_ms {
         r.options.adaptive_window_ms = ms;
     }
@@ -175,6 +181,7 @@ async fn get(a: &Args, policy: NetworkPolicy) -> Result<serde_json::Value, Strin
         "ok": true, "state": o.state, "path": o.path, "bytes": o.bytes, "sha256": o.sha256,
         "elapsed_ms": o.elapsed_ms, "avg_mbit_s": o.avg_bps * 8.0 / 1e6, "peak_mbit_s": o.peak_bps * 8.0 / 1e6, "ttfb_ms": o.ttfb_ms,
         "max_connections": o.max_connections_used, "retries": o.retries,
+        "decisions": o.decisions.iter().map(|d| format!("{:>6}ms {}->{} {}", d.at_ms, d.from, d.to, d.reason)).collect::<Vec<_>>(),
     }))
 }
 

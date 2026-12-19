@@ -17,10 +17,16 @@ Redirects are followed by reqwest with a custom policy that re-runs the
 network policy on every hop. The final URL, ETag, Last-Modified, Content-Type
 and a filename (Content-Disposition → URL path, sanitized) are recorded.
 
-Known cost: the probe is one extra round trip before data flows. On small
-files over high-latency links this is visible in the benchmarks (see
-BENCHMARKS.md). Reusing the probe connection as the first worker's body
-(`bytes=0-`) is on the roadmap.
+**Probe reuse (since phase 2).** The engine actually probes with
+`bytes=0-` (`inspect_open`) and keeps the response open: the worker that
+claims the range starting at byte 0 streams that body instead of making a new
+request, so data flows on the first round trip (like curl). Servers that
+answer `bytes=0-` with a full `200` but advertise `Accept-Ranges: bytes` get
+one extra `bytes=0-0` probe so parallel downloading is not lost. A resumed
+download whose byte 0 is already on disk drops the open response. The
+request's extra headers (cookies/referer from an extractor) are sent on the
+probe too. `inspect()` (used by the UI's "inspect URL") still uses
+`bytes=0-0`.
 
 ## 2. Work pool and dynamic segmentation
 
@@ -45,16 +51,25 @@ and checks that written ∪ pending ∪ active-remaining always tiles
 `AdaptiveController` is a deliberately simple, explainable hill climber. Every
 decision is recorded with a human-readable reason and shown in the UI.
 
-1. Start at `min` (Balanced profile: 2).
-2. After each change wait one **settle** window (1 s) — new connections need
-   handshake and slow start — then measure the next window.
+1. Start at `min` (Balanced profile: 2), or at the level learned for the
+   host in previous downloads.
+2. Measurement windows are 250 ms. After each change the engine waits
+   max(window, 3 × time-to-first-byte) before measuring — new connections need
+   handshakes and slow start, which take longer on high-latency links.
 3. Gain ≥ 10 % → keep climbing (double if gain ≥ 50 %, else +25 %).
-4. Gain < 10 % → **revert** to the previous level and remember the level as a
-   ceiling for 20 windows. Extra connections that do not add throughput only
-   add server load.
-5. HTTP 429/503 from any worker → halve immediately, ceiling for 40 windows.
-6. While holding: a sustained ±30 % throughput shift, or every 10 windows,
+4. Gain < 10 % → **revert** to the previous level and keep that level as a
+   ceiling for 15 s. Extra connections that do not add throughput only add
+   server load.
+5. HTTP 429/503 from any worker wakes the controller immediately and halves
+   the level; the new level is a ceiling for 60 s. Further 429s that arrive
+   while still settling after a reduction are echoes of the same overshoot
+   and are ignored. Workers above the new level retire instead of retrying.
+6. While holding: a sustained ±30 % throughput shift, or every 10 s,
    triggers a single +1 re-probe.
+
+Ceilings and re-probe intervals are wall-clock based: with the first
+version (counted in windows) shortening the window from 1 s to 250 ms made
+the controller re-test a connection-limited server four times as often.
 7. When little work is left, connections are shed (`useful_parallelism`).
 
 Workers retire cooperatively: a worker checks after each flush whether more

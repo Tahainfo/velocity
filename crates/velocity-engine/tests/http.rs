@@ -247,20 +247,50 @@ async fn survives_server_errors_and_cut_connections() {
     let s = server().await;
     let d = tempfile::tempdir().unwrap();
     let size = 12 * 1024 * 1024;
+    // With 20 % 500s and 50 % cut bodies, about one run in 400 had a worker
+    // hit 9 consecutive failures without progress, which the default policy
+    // (8 retries, user-configurable) correctly treats as fatal. This test is
+    // about surviving faults, so give it a larger budget.
+    let mut r = req(
+        s.url(&format!(
+            "/file/{size}?seed=6&err_rate=0.2&cut_rate=0.5&rate=8000000&cut_after=16384&cut_times=3"
+        )),
+        d.path(),
+        FIXED8,
+    );
+    r.options.retry.max_attempts = 20;
+    let o = engine().start(r).wait().await.unwrap();
+    assert_content(o.path.as_ref().unwrap(), 6, size);
+    let cuts = s.state.stats.cuts.load(Relaxed);
+    assert!(cuts > 0, "no cut happened");
+    let st = &s.state.stats;
+    assert!(
+        o.retries > 0,
+        "faults were injected, retries expected (cuts {cuts}, 500s {}, requests {})",
+        st.errors_500.load(Relaxed),
+        st.requests.load(Relaxed)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn inspection_retries_are_counted() {
+    // The first two requests (both inspection attempts) get a 500: those
+    // retries must show in the outcome (they were silently dropped before).
+    let s = server().await;
+    let d = tempfile::tempdir().unwrap();
+    let size = 4 * 1024 * 1024;
     let o = engine()
         .start(req(
-            s.url(&format!(
-                "/file/{size}?seed=6&err_rate=0.2&cut_rate=0.5&rate=8000000"
-            )),
+            s.url(&format!("/file/{size}?seed=12&err_times=2&pool=ir")),
             d.path(),
             FIXED8,
         ))
         .wait()
         .await
         .unwrap();
-    assert_content(o.path.as_ref().unwrap(), 6, size);
-    assert!(o.retries > 0, "faults were injected, retries expected");
-    assert!(s.state.stats.cuts.load(Relaxed) > 0);
+    assert_content(o.path.as_ref().unwrap(), 12, size);
+    assert_eq!(s.state.stats.errors_500.load(Relaxed), 2);
+    assert_eq!(o.retries, 2, "both failed inspection attempts are retries");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -287,7 +317,8 @@ async fn non_range_retry_restarts_and_skips() {
     let d = tempfile::tempdir().unwrap();
     let size = 4 * 1024 * 1024;
     // Bodies #0..#2 are cut after 1 MB; server cannot seek. Body #0 is the
-    // inspection probe (dropped by us anyway), so the transfer sees 2 cuts.
+    // inspection probe, which the engine now streams as the first attempt
+    // instead of discarding it, so the transfer sees all 3 cuts.
     let o = engine()
         .start(req(
             s.url(&format!(
@@ -300,7 +331,7 @@ async fn non_range_retry_restarts_and_skips() {
         .await
         .unwrap();
     assert_content(o.path.as_ref().unwrap(), 8, size);
-    assert_eq!(o.retries, 2);
+    assert_eq!(o.retries, 3);
 }
 
 async fn wait_for_bytes(h: &velocity_engine::DownloadHandle, n: u64) {
@@ -483,5 +514,78 @@ async fn existing_file_is_never_overwritten() {
     assert_eq!(
         std::fs::read(d.path().join("fixture-1-1000.bin")).unwrap(),
         b"user data"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn inspection_response_is_reused_no_extra_round_trip() {
+    let s = server().await;
+    let d = tempfile::tempdir().unwrap();
+    let size = 3_000_000;
+    let o = engine()
+        .start(req(
+            s.url(&format!("/file/{size}?seed=31")),
+            d.path(),
+            ConcurrencyMode::Fixed { n: 1 },
+        ))
+        .wait()
+        .await
+        .unwrap();
+    assert_content(o.path.as_ref().unwrap(), 31, size);
+    assert_eq!(
+        s.state.stats.requests.load(Relaxed),
+        1,
+        "probe + transfer must be a single request"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn server_answering_open_range_with_200_still_gets_parallel() {
+    let s = server().await;
+    let d = tempfile::tempdir().unwrap();
+    let size = 16 * 1024 * 1024;
+    let o = engine()
+        .start(req(
+            s.url(&format!(
+                "/file/{size}?seed=32&open_range_200=1&rate=4000000"
+            )),
+            d.path(),
+            FIXED8,
+        ))
+        .wait()
+        .await
+        .unwrap();
+    assert_content(o.path.as_ref().unwrap(), 32, size);
+    assert!(
+        o.max_connections_used >= 6,
+        "range support must still be detected, used {}",
+        o.max_connections_used
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn request_headers_are_sent_on_inspection_too() {
+    let s = server().await;
+    let d = tempfile::tempdir().unwrap();
+    let mut r = req(
+        s.url("/file/2000000?seed=33&require_header=x-token:abc"),
+        d.path(),
+        FIXED8,
+    );
+    r.headers = vec![("x-token".into(), "abc".into())];
+    let o = engine().start(r).wait().await.unwrap();
+    assert_content(o.path.as_ref().unwrap(), 33, 2_000_000);
+    let e = engine()
+        .start(req(
+            s.url("/file/2000000?seed=33&require_header=x-token:abc"),
+            d.path(),
+            FIXED8,
+        ))
+        .wait()
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, VelocityError::HttpStatus { status: 403, .. }),
+        "{e:?}"
     );
 }

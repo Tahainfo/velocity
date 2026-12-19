@@ -8,6 +8,10 @@ license.workspace = true
 [dependencies]
 velocity-core.workspace = true
 reqwest.workspace = true
+# Only to recognise hyper's "connection closed before message completed" error
+# (a pooled keep-alive connection the server had already closed). Already in
+# the dependency tree via reqwest; no extra features.
+hyper = { version = "1", default-features = false }
 tokio.workspace = true
 url.workspace = true
 tracing.workspace = true
