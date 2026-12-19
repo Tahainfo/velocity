@@ -16,6 +16,7 @@ pub enum ConcurrencyMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DownloadOptions {
     pub concurrency: ConcurrencyMode,
     /// Never split work into pieces smaller than this.
@@ -36,6 +37,9 @@ pub struct DownloadOptions {
     pub expected_sha256: Option<String>,
     /// Interval for checkpoint persistence.
     pub checkpoint_interval_ms: u64,
+    /// Measurement window of the adaptive controller (one settle window
+    /// follows every change, so a step costs two windows).
+    pub adaptive_window_ms: u64,
     pub user_agent: String,
 }
 
@@ -53,6 +57,7 @@ impl Default for DownloadOptions {
             compute_sha256: false,
             expected_sha256: None,
             checkpoint_interval_ms: 1000,
+            adaptive_window_ms: 250,
             user_agent: concat!("VELOCITY/", env!("CARGO_PKG_VERSION")).to_string(),
         }
     }

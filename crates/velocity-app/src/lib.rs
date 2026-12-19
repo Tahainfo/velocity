@@ -153,6 +153,9 @@ struct Running {
     label: String,
 }
 
+/// (title, thumbnail) for media downloads.
+type TitleThumb = (Option<String>, Option<String>);
+
 pub struct AppCore {
     engine: RwLock<Engine>,
     store: Mutex<Store>,
@@ -164,7 +167,7 @@ pub struct AppCore {
     sidecar_dir: Option<PathBuf>,
     sys: Mutex<sysinfo::System>,
     samples: Mutex<VecDeque<StatSample>>,
-    meta: Mutex<HashMap<String, (Option<String>, Option<String>)>>,
+    meta: Mutex<HashMap<String, TitleThumb>>,
     started: Instant,
 }
 
@@ -295,7 +298,7 @@ impl AppCore {
                 let Some(core) = me.upgrade() else { break };
                 n += 1;
                 core.pump();
-                core.emit_progress(n % 4 == 0, n % 12 == 0);
+                core.emit_progress(n.is_multiple_of(4), n.is_multiple_of(12));
             }
         });
     }

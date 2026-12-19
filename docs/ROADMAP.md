@@ -1,0 +1,41 @@
+# Roadmap
+
+Status legend: ✅ implemented and tested · 🟡 implemented, not fully tested ·
+🔶 partial · ⛔ not implemented · 🚫 blocked externally
+
+## Release candidate gaps (priority order)
+
+1. 🚫 **Build and run on Windows.** All code targets Windows, but this
+   session had no Windows machine and could not download the Windows Rust
+   standard library. First run on Windows: `cargo test --workspace`,
+   `pnpm tauri dev`, `pnpm tauri build`. Windows-only code paths to watch:
+   positioned writes (`seek_write`), `CREATE_NO_WINDOW`, `opener::reveal`.
+2. 🚫 **Verify real platform extraction** (YouTube, TikTok, Instagram,
+   Facebook, X, Vimeo, Reddit, Dailymotion, Twitch) with content you are
+   authorized to download. Only the generic extractor was verified here.
+3. ⛔ **Benchmark against IDM, XDM, Motrix, aria2 and browsers** on Windows
+   (none was installable in the Linux sandbox; aria2 could not be fetched).
+4. ⛔ **Probe-connection reuse**: request `bytes=0-` for inspection and keep the
+   body as worker #1. Removes one round trip (measured ~1–2 % slower than curl
+   on single-stream transfers today).
+5. ⛔ **Browser extensions** (`extensions/browser/{chromium,firefox}`):
+   capture download links / media pages and hand them to the app via native
+   messaging (no local HTTP port).
+6. ⛔ **Credentials/cookies for authorized sites**: import from browser
+   with explicit consent, store in Windows Credential Manager (`keyring`),
+   pass to yt-dlp via a temp cookie file with restrictive ACLs, delete after.
+7. ⛔ **Scheduling** (start/stop windows, bandwidth limits by time of day).
+8. ⛔ **Global bandwidth limiter** (token bucket shared by all downloads).
+9. 🔶 **Native DASH**: DASH works through yt-dlp; the native fragment
+   downloader handles HLS only.
+10. ⛔ **Playlists / batch import** (paste many URLs, yt-dlp playlists).
+11. ⛔ **Code signing and auto-update** (requires a certificate and an update
+    endpoint the project owner controls).
+12. ⛔ macOS/Linux packaging (the core already builds and is tested on Linux).
+
+## Engine ideas to evaluate with the benchmark lab (do not merge unmeasured)
+
+* HTTP/2 multiplexing on servers that support it (fewer TCP connections).
+* Larger initial step for transfers known to be long (size × observed rate).
+* `FILE_FLAG_SEQUENTIAL_SCAN` / unbuffered I/O on Windows for very fast disks.
+* Mirror support (same file from several URLs).

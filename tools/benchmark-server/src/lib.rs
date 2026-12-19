@@ -350,8 +350,11 @@ async fn serve_file(
         st.stats.errors_500.fetch_add(1, Relaxed);
         return full(StatusCode::INTERNAL_SERVER_ERROR, "injected error");
     }
+    // Reserve the pool slot atomically: check-then-increment would let
+    // simultaneous requests slip past the limit.
+    let slot = Slot::reserve(pool.active.clone());
     if let Some(max) = qnum(q, "max_conns") {
-        if pool.active.load(Relaxed) >= max as usize {
+        if slot.prev >= max as usize {
             st.stats.rejected_429.fetch_add(1, Relaxed);
             let mut r = full(StatusCode::TOO_MANY_REQUESTS, "too many connections");
             r.headers_mut()
@@ -416,7 +419,7 @@ async fn serve_file(
         .map(|r| Arc::new(Bucket::new(r)));
     let shared = pool.bucket.clone();
 
-    let guard = ActiveGuard::new(st.clone(), pool.active.clone());
+    let guard = ActiveGuard::new(st.clone(), slot);
     const CHUNK: u64 = 64 * 1024;
     let stream = stream::unfold((start, guard), move |(pos, guard)| {
         let per_conn = per_conn.clone();
@@ -490,24 +493,41 @@ async fn serve_file(
     r
 }
 
+/// One reserved concurrent-body slot in a pool; released on drop.
+struct Slot {
+    active: Arc<AtomicUsize>,
+    prev: usize,
+}
+
+impl Slot {
+    fn reserve(active: Arc<AtomicUsize>) -> Self {
+        let prev = active.fetch_add(1, SeqCst);
+        Self { active, prev }
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, SeqCst);
+    }
+}
+
 struct ActiveGuard {
     st: Arc<ServerState>,
-    pool_active: Arc<AtomicUsize>,
+    _slot: Slot,
 }
 
 impl ActiveGuard {
-    fn new(st: Arc<ServerState>, pool_active: Arc<AtomicUsize>) -> Self {
+    fn new(st: Arc<ServerState>, slot: Slot) -> Self {
         let n = st.stats.active_bodies.fetch_add(1, Relaxed) + 1;
         st.stats.max_active_bodies.fetch_max(n, Relaxed);
-        pool_active.fetch_add(1, Relaxed);
-        Self { st, pool_active }
+        Self { st, _slot: slot }
     }
 }
 
 impl Drop for ActiveGuard {
     fn drop(&mut self) {
         self.st.stats.active_bodies.fetch_sub(1, Relaxed);
-        self.pool_active.fetch_sub(1, Relaxed);
     }
 }
 

@@ -79,3 +79,30 @@ Server query: `pool=pc&pool_rate=12500000&rate=1500000&latency_ms=30`
 | velocity-fixed-16 | 10 | 0 | 2.24 | 2.25 | 0.003 | 93.5 | 0.05 | 16 | 0 |
 | velocity-adaptive | 10 | 0 | 5.44 | 5.61 | 0.085 | 38.6 | 0.05 | 4 | 0 |
 | curl | 10 | 0 | 17.48 | 17.48 | 0.007 | 12.0 | 0.08 | 1 | 0 |
+
+## server-max-4-conns — 25 MiB
+
+per-connection cap 12 Mbit/s and the server answers 429 above 4 concurrent connections
+
+Server query: `pool=m4&max_conns=4&rate=1500000&latency_ms=30`
+
+| tool | runs | fail | median s | p95 s | stddev s | median Mbit/s | median CPU s | conns | retries |
+|---|---|---|---|---|---|---|---|---|---|
+| velocity-fixed-4 | 10 | 0 | 4.39 | 4.39 | 0.001 | 47.8 | 0.04 | 4 | 0 |
+| velocity-fixed-8 | 10 | 0 | 4.65 | 5.59 | 0.304 | 45.2 | 0.05 | 8 | 121 |
+| velocity-fixed-16 | 10 | 0 | 4.73 | 5.81 | 0.352 | 44.6 | 0.06 | 16 | 243 |
+| velocity-adaptive | 10 | 0 | 5.59 | 5.61 | 0.085 | 38.6 | 0.05 | 4 | 0 |
+
+## unstable-100mbit — 50 MiB
+
+100 Mbit/s link, 20% of bodies cut mid-transfer, 5% HTTP 500
+
+Server query: `pool=un&pool_rate=12500000&latency_ms=40&cut_rate=0.2&err_rate=0.05`
+
+| tool | runs | fail | median s | p95 s | stddev s | median Mbit/s | median CPU s | conns | retries |
+|---|---|---|---|---|---|---|---|---|---|
+| velocity-fixed-1 | 10 | 0 | 4.24 | 4.59 | 0.150 | 99.0 | 0.08 | 1 | 4 |
+| velocity-fixed-8 | 10 | 0 | 4.26 | 4.27 | 0.014 | 98.6 | 0.09 | 8 | 13 |
+| velocity-adaptive | 10 | 0 | 4.26 | 5.00 | 0.235 | 98.4 | 0.09 | 4 | 7 |
+| curl | 10 | 2 | 4.19 | 4.19 | 0.001 | 100.0 | 0.08 | 1 | 0 |
+| wget | 10 | 1 | 4.19 | 7.18 | 1.012 | 100.1 | 0.06 | 1 | 0 |

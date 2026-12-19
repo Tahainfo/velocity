@@ -302,6 +302,10 @@ struct Ctx {
     rate_limited: AtomicU64,
     started: Instant,
     first_byte_ms: OnceLock<u64>,
+    /// worker → main loop: something needs attention now (e.g. a 429)
+    wake: tokio::sync::Notify,
+    /// main loop → workers: the connection target changed
+    target_changed: tokio::sync::Notify,
 }
 
 impl Ctx {
@@ -472,6 +476,8 @@ impl Job {
             rate_limited: AtomicU64::new(0),
             started,
             first_byte_ms: OnceLock::new(),
+            wake: tokio::sync::Notify::new(),
+            target_changed: tokio::sync::Notify::new(),
         });
 
         let mut controller = match (ranged, opts.concurrency) {
@@ -481,7 +487,8 @@ impl Job {
                 None
             }
             (true, ConcurrencyMode::Adaptive { min, max }) => {
-                let c = AdaptiveController::new(min, max, self.req.concurrency_hint);
+                let c = AdaptiveController::new(min, max, self.req.concurrency_hint)
+                    .with_external_settle();
                 ctx.target.store(c.target(), Release);
                 Some(c)
             }
@@ -497,12 +504,18 @@ impl Job {
         let mut workers: JoinSet<(u64, Result<SegEnd, VelocityError>)> = JoinSet::new();
         let mut next_worker = 0u64;
         let mut max_used = 0usize;
-        let tick = Duration::from_millis(250);
-        let window = Duration::from_millis(1000);
+        let tick = Duration::from_millis(
+            250.min(opts.adaptive_window_ms.clamp(100, 10_000) / 2)
+                .max(50),
+        );
+        let window = Duration::from_millis(opts.adaptive_window_ms.clamp(100, 10_000));
         let mut ticker = tokio::time::interval(tick);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_tick = (Instant::now(), 0u64);
         let mut last_window = (Instant::now(), 0u64);
+        let mut last_change = Instant::now();
+        let mut measuring: Option<(Instant, u64)> = None;
+        let mut last_was_reduction = false;
         let mut last_ckpt = Instant::now();
         let mut ema: f64 = 0.0;
         let mut peak: f64 = 0.0;
@@ -542,6 +555,7 @@ impl Job {
                     }
                 }
                 _ = self.control.changed() => {}
+                _ = ctx.wake.notified() => {}
             }
             match self.wait_control() {
                 Control::Run => {}
@@ -576,32 +590,56 @@ impl Job {
                     elapsed_ms: started.elapsed().as_millis() as u64,
                 });
             }
-            // ---- adaptive control (1 s windows) ----
+            // ---- adaptive control ----
+            // After every change the engine waits max(window, 3 × TTFB) before
+            // measuring: new connections need handshakes and slow start, which
+            // take longer on high-latency links than on a LAN.
             let rl = ctx.rate_limited.load(Acquire);
             let wdt = now.duration_since(last_window.0);
+            if wdt >= window {
+                peak = peak.max((fetched - last_window.1) as f64 / wdt.as_secs_f64());
+                last_window = (now, fetched);
+            }
             if let Some(c) = controller.as_mut() {
                 let at = started.elapsed().as_millis() as u64;
-                let tput_now = (fetched - last_window.1) as f64 / wdt.as_secs_f64().max(1e-3);
+                let ttfb = ctx.first_byte_ms.get().copied().unwrap_or(0);
+                let settle = window.max(Duration::from_millis(3 * ttfb));
                 let decision = if rl > seen_rate_limits {
                     seen_rate_limits = rl;
-                    last_window = (now, fetched);
-                    c.on_rate_limited(at, tput_now)
-                } else if wdt >= window {
-                    peak = peak.max(tput_now);
-                    last_window = (now, fetched);
-                    let cap = ctx.pool.lock().unwrap().useful_parallelism();
-                    c.on_window(tput_now, cap, at)
-                } else {
+                    // 429s that arrive while still settling after a reduction
+                    // are echoes of the same overshoot: react once, not per response.
+                    if now.duration_since(last_change) < settle && last_was_reduction {
+                        None
+                    } else {
+                        c.on_rate_limited(at, ema)
+                    }
+                } else if now.duration_since(last_change) < settle {
+                    measuring = None;
                     None
+                } else {
+                    match measuring {
+                        None => {
+                            measuring = Some((now, fetched));
+                            None
+                        }
+                        Some((t0, f0)) if now.duration_since(t0) >= window => {
+                            let tput = (fetched - f0) as f64 / now.duration_since(t0).as_secs_f64();
+                            measuring = Some((now, fetched));
+                            let cap = ctx.pool.lock().unwrap().useful_parallelism();
+                            c.on_window(tput, cap, at)
+                        }
+                        Some(_) => None,
+                    }
                 };
                 if let Some(d) = decision {
                     tracing::debug!(from = d.from, to = d.to, reason = %d.reason, "concurrency change");
+                    last_was_reduction = d.to < d.from;
                     ctx.target.store(d.to, Release);
+                    ctx.target_changed.notify_waiters();
+                    last_change = now;
+                    measuring = None;
                     self.decisions.lock().unwrap().push(d);
                 }
-            } else if wdt >= window {
-                peak = peak.max((fetched - last_window.1) as f64 / wdt.as_secs_f64());
-                last_window = (now, fetched);
             }
             // ---- checkpoint ----
             if ranged && last_ckpt.elapsed() >= Duration::from_millis(opts.checkpoint_interval_ms) {
@@ -861,9 +899,15 @@ async fn segment(
                 match e.class() {
                     ErrorClass::Permanent => return Err(e),
                     ErrorClass::RateLimited => {
+                        // Wake the controller now (not at its next tick) and wait
+                        // briefly for the reduced target; surplus workers leave
+                        // instead of retrying into the server's limit.
+                        let changed = ctx.target_changed.notified();
+                        tokio::pin!(changed);
+                        changed.as_mut().enable();
                         ctx.rate_limited.fetch_add(1, AcqRel);
-                        // let the controller halve; surplus workers leave now
-                        tokio::time::sleep(Duration::from_millis(20)).await;
+                        ctx.wake.notify_one();
+                        let _ = tokio::time::timeout(Duration::from_millis(300), changed).await;
                         if ctx.try_retire() {
                             ctx.pool.lock().unwrap().release(id);
                             return Ok(SegEnd::Retired);

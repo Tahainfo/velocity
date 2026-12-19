@@ -56,6 +56,7 @@ enum Tool {
         label: String,
         mode: ConcurrencyMode,
         buffer: usize,
+        window_ms: u64,
     },
     Curl,
     Wget,
@@ -76,6 +77,15 @@ fn v(label: &str, mode: ConcurrencyMode) -> Tool {
         label: label.into(),
         mode,
         buffer: 256 * 1024,
+        window_ms: DownloadOptions::default().adaptive_window_ms,
+    }
+}
+fn adaptive_w(ms: u64) -> Tool {
+    Tool::Velocity {
+        label: format!("velocity-adaptive-w{ms}"),
+        mode: ConcurrencyMode::Adaptive { min: 2, max: 16 },
+        buffer: 256 * 1024,
+        window_ms: ms,
     }
 }
 fn fixed(n: usize) -> Tool {
@@ -161,6 +171,39 @@ fn profiles(quick: bool) -> Vec<Profile> {
             tools: vec![fixed(1), fixed(8), adaptive(), Tool::Curl, Tool::Wget],
             trials: None,
         },
+        // ---- optimization experiment: adaptive window length ----
+        Profile {
+            name: "exp-window-per-conn",
+            description: "EXPERIMENT adaptive window length; per-connection 12 Mbit/s cap, 100 Mbit/s link",
+            size: s(25 * MB),
+            query: format!("pool=ew1&pool_rate={}&rate={}&latency_ms=30", 100.0 * MBIT, 12.0 * MBIT),
+            tools: vec![adaptive_w(1000), adaptive_w(500), adaptive_w(250), fixed(8)],
+            trials: None,
+        },
+        Profile {
+            name: "exp-window-per-conn-200m",
+            description: "EXPERIMENT adaptive window length; per-connection 12 Mbit/s cap, 100 Mbit/s link, longer transfer",
+            size: s(200 * MB),
+            query: format!("pool=ew4&pool_rate={}&rate={}&latency_ms=30", 100.0 * MBIT, 12.0 * MBIT),
+            tools: vec![adaptive_w(1000), adaptive_w(500), fixed(8)],
+            trials: Some(5),
+        },
+        Profile {
+            name: "exp-window-shared-link",
+            description: "EXPERIMENT adaptive window length; shared 100 Mbit/s link (more connections cannot help)",
+            size: s(50 * MB),
+            query: format!("pool=ew2&pool_rate={}&latency_ms=40", 100.0 * MBIT),
+            tools: vec![adaptive_w(1000), adaptive_w(500), adaptive_w(250)],
+            trials: None,
+        },
+        Profile {
+            name: "exp-window-max4",
+            description: "EXPERIMENT adaptive window length; 429 above 4 connections",
+            size: s(25 * MB),
+            query: format!("pool=ew3&max_conns=4&rate={}&latency_ms=30", 12.0 * MBIT),
+            tools: vec![adaptive_w(1000), adaptive_w(500), adaptive_w(250)],
+            trials: None,
+        },
         Profile {
             name: "unthrottled-loopback-1g",
             description: "no shaping: measures engine + disk overhead ceiling on this machine",
@@ -171,8 +214,8 @@ fn profiles(quick: bool) -> Vec<Profile> {
                 fixed(4),
                 fixed(8),
                 adaptive(),
-                Tool::Velocity { label: "velocity-fixed-8-buf64k".into(), mode: ConcurrencyMode::Fixed { n: 8 }, buffer: 64 * 1024 },
-                Tool::Velocity { label: "velocity-fixed-8-buf1m".into(), mode: ConcurrencyMode::Fixed { n: 8 }, buffer: 1024 * 1024 },
+                Tool::Velocity { label: "velocity-fixed-8-buf64k".into(), mode: ConcurrencyMode::Fixed { n: 8 }, buffer: 64 * 1024, window_ms: 1000 },
+                Tool::Velocity { label: "velocity-fixed-8-buf1m".into(), mode: ConcurrencyMode::Fixed { n: 8 }, buffer: 1024 * 1024, window_ms: 1000 },
                 Tool::Curl,
             ],
             trials: None,
@@ -280,7 +323,12 @@ async fn run_trial(
     };
     let start = Instant::now();
     let file: Option<PathBuf> = match tool {
-        Tool::Velocity { mode, buffer, .. } => {
+        Tool::Velocity {
+            mode,
+            buffer,
+            window_ms,
+            ..
+        } => {
             let cpu0 = cpu_seconds_self();
             let mut r = DownloadRequest::new(
                 url,
@@ -292,6 +340,7 @@ async fn run_trial(
             r.options = DownloadOptions {
                 concurrency: *mode,
                 write_buffer_bytes: *buffer,
+                adaptive_window_ms: *window_ms,
                 ..Default::default()
             };
             r.options.retry.max_attempts = 12;
@@ -489,6 +538,21 @@ async fn main() -> Result<()> {
                 .is_none_or(|f| f.iter().any(|n| n == p.name))
         })
         .collect();
+    // VELOCITY_BENCH_TOOLS=label1,label2 limits which tools run (A/B experiments)
+    let profiles: Vec<Profile> = match std::env::var("VELOCITY_BENCH_TOOLS") {
+        Ok(f) => {
+            let keep: Vec<String> = f.split(',').map(|x| x.trim().to_string()).collect();
+            profiles
+                .into_iter()
+                .map(|mut p| {
+                    p.tools.retain(|t| keep.contains(&t.label()));
+                    p
+                })
+                .filter(|p| !p.tools.is_empty())
+                .collect()
+        }
+        Err(_) => profiles,
+    };
     if profiles.is_empty() {
         bail!("no profile matched");
     }

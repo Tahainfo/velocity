@@ -35,6 +35,8 @@ pub struct AdaptiveController {
     last: Last,
     baseline: Option<f64>,
     settle: bool,
+    /// When false the caller (engine) handles settling by wall-clock time.
+    internal_settle: bool,
     ceiling: Option<(usize, u32)>, // (level, windows remaining)
     hold_windows: u32,
     probed: bool,
@@ -52,10 +54,19 @@ impl AdaptiveController {
             last: Last::None,
             baseline: None,
             settle: true,
+            internal_settle: true,
             ceiling: None,
             hold_windows: 0,
             probed: false,
         }
+    }
+
+    /// Let the caller decide when a measurement is valid after a change
+    /// (the engine settles for max(window, 3 × time-to-first-byte)).
+    pub fn with_external_settle(mut self) -> Self {
+        self.internal_settle = false;
+        self.settle = false;
+        self
     }
 
     pub fn target(&self) -> usize {
@@ -90,7 +101,7 @@ impl AdaptiveController {
         };
         self.target = to;
         self.last = last;
-        self.settle = true;
+        self.settle = self.internal_settle;
         self.hold_windows = 0;
         Some(d)
     }
