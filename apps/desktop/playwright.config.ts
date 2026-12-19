@@ -29,8 +29,8 @@ export default defineConfig({
     ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
   },
   webServer: [
-    { command: `${exe("velocity-bench-server")} --addr 127.0.0.1:18090 --static-root ${path.join(run, "static")}`, url: "http://127.0.0.1:18090/stats", reuseExistingServer: false },
-    { command: `${exe("velocity-bridge")} --port 17890 --token e2e --data-dir ${path.join(run, "data")}`, url: "http://127.0.0.1:17890/invoke/app_info?token=e2e", reuseExistingServer: false, ignoreHTTPSErrors: true },
+    { command: `"${exe("velocity-bench-server")}" --addr 127.0.0.1:18090 --static-root "${path.join(run, "static")}"`, url: "http://127.0.0.1:18090/stats", reuseExistingServer: false },
+    { command: `"${exe("velocity-bridge")}" --port 17890 --token e2e --data-dir "${path.join(run, "data")}"`, url: "http://127.0.0.1:17890/invoke/app_info?token=e2e", reuseExistingServer: false, ignoreHTTPSErrors: true },
     { command: "pnpm preview", url: "http://127.0.0.1:4173", reuseExistingServer: false },
   ],
 });

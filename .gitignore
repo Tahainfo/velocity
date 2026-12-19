@@ -9,3 +9,6 @@ dist
 *.log
 apps/desktop/src-tauri/binaries/*
 !apps/desktop/src-tauri/binaries/README.md
+/validation
+apps/desktop/test-results
+apps/desktop/tsconfig.tsbuildinfo

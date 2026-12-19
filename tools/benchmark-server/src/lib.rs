@@ -210,6 +210,12 @@ fn full(status: StatusCode, body: impl Into<Bytes>) -> Response<Body> {
     r
 }
 
+fn typed(mut r: Response<Body>, ct: &'static str) -> Response<Body> {
+    r.headers_mut()
+        .insert(header::CONTENT_TYPE, ct.parse().unwrap());
+    r
+}
+
 fn query(req: &Request<hyper::body::Incoming>) -> HashMap<String, String> {
     req.uri()
         .query()
@@ -257,7 +263,7 @@ async fn handle(st: Arc<ServerState>, req: Request<hyper::body::Incoming>) -> Re
     let q = query(&req);
     let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     match segs.as_slice() {
-        ["stats"] => full(StatusCode::OK, st.stats_json()),
+        ["stats"] => typed(full(StatusCode::OK, st.stats_json()), "application/json"),
         ["reset"] => {
             st.reset();
             full(StatusCode::OK, "ok")

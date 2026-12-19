@@ -9,6 +9,10 @@ license.workspace = true
 name = "velocity-bench"
 path = "src/main.rs"
 
+[[bin]]
+name = "velocity-dl"
+path = "src/bin/velocity-dl.rs"
+
 [dependencies]
 velocity-core.workspace = true
 velocity-engine.workspace = true
@@ -20,6 +24,9 @@ serde_json.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 reqwest.workspace = true
+futures-util.workspace = true
+velocity-extractor.workspace = true
+velocity-media.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

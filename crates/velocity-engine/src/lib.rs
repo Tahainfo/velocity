@@ -761,6 +761,10 @@ impl Job {
         };
         if let (Some(want), Some(got)) = (&opts.expected_sha256, &sha) {
             if !want.eq_ignore_ascii_case(got) {
+                // The bytes on disk are known to be wrong: never leave them
+                // resumable, or a retry would "complete" the same bad file.
+                let _ = std::fs::remove_file(&paths.part);
+                let _ = std::fs::remove_file(&paths.checkpoint);
                 return Err(VelocityError::Integrity(format!(
                     "sha256 mismatch: expected {want}, got {got}"
                 )));

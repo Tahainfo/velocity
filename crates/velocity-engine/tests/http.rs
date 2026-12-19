@@ -449,6 +449,7 @@ async fn checksum_mismatch_is_reported() {
         !d.path().join("fixture-1-100000.bin").exists(),
         "corrupt file must not be finalized"
     );
+    no_leftovers(d.path()); // and must not stay resumable either
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -1913,6 +1913,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "futures-util",
  "libc",
  "reqwest",
  "serde",
@@ -1920,7 +1921,9 @@ dependencies = [
  "tokio",
  "velocity-core",
  "velocity-engine",
+ "velocity-extractor",
  "velocity-fixtures",
+ "velocity-media",
  "velocity-network",
 ]
 
