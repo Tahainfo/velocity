@@ -5,7 +5,9 @@ Status legend: ✅ implemented and tested · 🟡 implemented, not fully tested 
 
 ## Release candidate gaps (priority order)
 
-1. 🟡 **Build and run on Windows.** `tools/windows/validate.ps1` automates
+1. 🟡 **Build and run on Windows.** First real run passed (tests, build,
+   installer, launch, downloads, media): see WINDOWS_VALIDATION.md. Phase-2
+   engine changes still need a re-run. `tools/windows/validate.ps1` automates
    the full check; see the latest `validation/run-*/summary.md` for what has
    actually passed on a real machine. Before phase 2: All code targets Windows, but this
    session had no Windows machine and could not download the Windows Rust
