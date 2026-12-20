@@ -60,3 +60,21 @@ checkpoints, stale-connection resend, media path form). Run
   reachability with a real curl request.
 
 Not yet run on Windows: the slow-line measurement fix.
+
+## Third run — slow-line fix (`d1c56f7`), 2026-12-20
+
+`validation/run-20261220-122745`: 33 steps, 29 passed, 4 failed.
+
+* **HTTPS from GitHub: 34 s at 6 Mbit/s with 4 connections** (second run:
+  174 s at 1.1 Mbit/s with 15). The slow-line fix works on a real line.
+* Kill + resume: 1.016× bytes sent. Media, e2e 7/7, installers, install and
+  restart: pass. Vimeo: 2 expected failures (sign-in required).
+* Internet benchmark: the curl preflight reached proof.ovh.net, but full
+  100 MB downloads failed for curl (0/3) and aria2 (0/3); VELOCITY finished
+  1/3 (260 s). Network/server problem, reported as a failure.
+* **cargo test: 82/84** — `pause_and_resume_without_redownloading` and
+  `truncated_partial_file_is_not_trusted` failed on Windows only: the
+  download finished before the pause took effect (the whole test file took
+  ~0.7 s). Pause latency on Linux is ~5 ms. Both tests now use ~4 s downloads
+  and assert that a pause takes < 1 s, so a slow pause on Windows would be
+  reported as such. Not yet re-run on Windows.

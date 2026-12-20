@@ -353,13 +353,19 @@ async fn pause_and_resume_without_redownloading() {
     let s = server().await;
     let d = tempfile::tempdir().unwrap();
     let size = 16 * 1024 * 1024;
-    let url = s.url(&format!("/file/{size}?seed=11&rate=3000000"));
+    // ~4 s in total, so the pause cannot race the end of the download (at
+    // 3 MB/s per connection the whole file took 0.7 s and a slower machine
+    // finished before the pause was handled).
+    let url = s.url(&format!("/file/{size}?seed=11&rate=500000"));
     let e = engine();
     let h = e.start(req(url.clone(), d.path(), FIXED8));
     wait_for_bytes(&h, size / 3).await;
+    let asked = std::time::Instant::now();
     h.pause();
     let o = h.wait().await.unwrap();
+    let took = asked.elapsed();
     assert_eq!(o.state, DownloadState::Paused);
+    assert!(took < Duration::from_secs(1), "pause took {took:?}");
     let final_path = PathBuf::from(o.path.unwrap());
     let ck = PathBuf::from(format!("{}.velocity.json", final_path.display()));
     let saved: velocity_core::Checkpoint =
@@ -437,7 +443,7 @@ async fn truncated_partial_file_is_not_trusted() {
     let s = server().await;
     let d = tempfile::tempdir().unwrap();
     let size = 6 * 1024 * 1024;
-    let url = s.url(&format!("/file/{size}?seed=14&rate=2000000"));
+    let url = s.url(&format!("/file/{size}?seed=14&rate=250000"));
     let e = engine();
     let h = e.start(req(url.clone(), d.path(), FIXED8));
     wait_for_bytes(&h, size / 2).await;
