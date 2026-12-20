@@ -399,11 +399,14 @@ if (-not $SkipMedia -and (Test-Path $Dl)) {
   else {
     $M = Join-Path $Out 'media'
     # Openly licensed / public test samples:
-    #  - Big Buck Bunny (Blender Foundation, CC BY 3.0) on YouTube and Vimeo
+    #  - Big Buck Bunny (Blender Foundation, CC BY 3.0) on YouTube, Vimeo and
+    #    Wikimedia Commons (Vimeo answered "requires signing in" for logged-out
+    #    clients on 2026-12-19; that is reported, not worked around)
     #  - Mux public HLS test stream; Akamai public DASH reference stream
     $samples = [ordered]@{
       youtube = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ'
       vimeo   = 'https://vimeo.com/1084537'
+      commons = 'https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_4K.webm'
       hls     = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'
       dash    = 'https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd'
     }
@@ -422,6 +425,7 @@ if (-not $SkipMedia -and (Test-Path $Dl)) {
       @{ n = 'youtube-video-only'; u = $samples.youtube; a = @('--selector', 'bv*[height<=360]') },
       @{ n = 'youtube-subtitles'; u = $samples.youtube; a = @('--preset', 'p480', '--subs') },
       @{ n = 'vimeo-480p'; u = $samples.vimeo; a = @('--preset', 'p480') },
+      @{ n = 'commons-480p'; u = $samples.commons; a = @('--preset', 'p480') },
       @{ n = 'hls-480p'; u = $samples.hls; a = @('--preset', 'p480') },
       @{ n = 'dash-480p'; u = $samples.dash; a = @('--preset', 'p480') }
     )

@@ -517,12 +517,19 @@ impl YtDlp {
         let canon_dir = std::fs::canonicalize(&req.out_dir).unwrap_or(req.out_dir.clone());
         let canon = std::fs::canonicalize(&p)
             .map_err(|e| ExtractError::Failed(format!("output missing: {e}")))?;
-        if !canon.starts_with(&canon_dir) {
+        let Ok(rel) = canon.strip_prefix(&canon_dir) else {
             return Err(ExtractError::Failed(
                 "output escaped the download folder".into(),
             ));
+        };
+        // Report the path in the form the caller gave the folder in: on
+        // Windows `canonicalize` returns `\\?\C:\...` (verbatim) paths, which
+        // Explorer's "show in folder" and users do not expect.
+        if req.out_dir.is_absolute() {
+            Ok(req.out_dir.join(rel))
+        } else {
+            Ok(canon)
         }
-        Ok(canon)
     }
 }
 
