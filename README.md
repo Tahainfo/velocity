@@ -5,10 +5,13 @@ segmented and adaptive HTTP/HTTPS transfers, reliable pause/resume and crash
 recovery, video extraction through yt-dlp, HLS/DASH and FFmpeg merging, and a
 desktop UI built with Tauri 2 + React.
 
-> **Status: pre-release.** The engine, storage, extractor/media integration,
-> UI and dev tooling are implemented and tested on Linux. The Windows desktop
-> build has **not yet been compiled or run on Windows**. See
-> [docs/ROADMAP.md](docs/ROADMAP.md) for what is verified and what is not.
+> **Status: pre-release (0.1.0).** Built, tested and installed on a real
+> Windows 10 PC: 84/84 Rust tests, 7/7 UI end-to-end tests, MSI and NSIS
+> installers, real HTTPS and YouTube/HLS/DASH downloads
+> ([docs/WINDOWS_VALIDATION.md](docs/WINDOWS_VALIDATION.md)). Installers are
+> **not code-signed** yet, so Windows SmartScreen will warn on first run.
+
+![Downloads](docs/screenshots/downloads.png)
 
 ## What it does
 
@@ -16,7 +19,7 @@ desktop UI built with Tauri 2 + React.
   the largest unfinished range, so there is no slow tail.
 * **Adaptive connection count**: an explainable hill climber adds connections
   only while they add measurable throughput, releases them when they do not,
-  and halves on HTTP 429/503. Every decision is shown in the Performance view.
+  and backs off on HTTP 429/503. Every decision is shown in the Performance view.
 * **Integrity first**: `206`/`Content-Range` validation, ETag checks per
   response, fsync-before-checkpoint, coverage verification, optional
   SHA-256, temp-file + atomic rename, never overwrites an existing file.
@@ -53,12 +56,43 @@ Full prerequisites and commands: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Benchmarks
 
-Measured, not claimed: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). In short,
-when a single link is the bottleneck every tool (including curl) saturates
-it and VELOCITY is within ~1–2 %; when servers cap per-connection speed,
-VELOCITY's parallel connections were up to 7.6× faster than single-stream
-curl in the controlled lab; on links with dropped connections VELOCITY
-completed every run while curl/wget failed some.
+Real measurements, including where VELOCITY is **not** the fastest. Lab:
+2-vCPU Linux VM, local test server simulating each network condition, every
+file SHA-256 checked, medians of 5–10 runs. Full method, p95, CPU and raw
+data: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+| scenario (seconds, lower is better) | VELOCITY adaptive | VELOCITY 8 conns | aria2 16 conns | curl | Chrome |
+|---|---|---|---|---|---|
+| 1 MiB file, 30 ms latency | **0.07** | **0.07** | 0.09 | 0.08 | 0.10 |
+| 50 MiB, 100 Mbit/s home line | **4.22** | 4.25 | 4.25 | **4.20** | 4.24 |
+| server caps each connection at 12 Mbit/s | 3.06 | 2.30 | **2.18** | 17.47 | 17.50 |
+| server rejects > 4 connections (HTTP 429) | 5.78 | **4.77** | 4.92 | 17.47 | – |
+| 20 % dropped connections + 5 % errors | **4.23** | 4.27 | 4.27 | **4.20** (1/6 failed) | 4.24 |
+| 1 GiB, 1 Gbit/s | **8.58** | **8.59** | 8.95 | **8.57** | 8.89 |
+
+| | VELOCITY | aria2 | curl |
+|---|---|---|---|
+| memory, 1 GiB download | 21 MB | 31 MB | 10 MB |
+| data re-sent after a crash + resume | 1.06× | 1.48× | 1.00× ¹ |
+
+What this shows:
+
+* On servers that throttle each connection, VELOCITY (like aria2) is **5–8×
+  faster than curl or a browser**.
+* When your line is the limit, every tool is within ~2 %: no download
+  manager can beat a full pipe, and VELOCITY does not pretend to.
+* VELOCITY's adaptive mode is **slower than aria2 with 16 connections** on
+  throttling servers (3.06 vs 2.18 s): it starts at 2 connections and only
+  adds more when it measures a gain, to avoid hammering servers that don't
+  need it. The fixed 8-connection mode is close to aria2.
+* Resume re-sends little data while trusting only bytes that were safely
+  written to disk. ¹ curl resumes from the file size, which is faster but
+  can keep corrupt bytes after a crash.
+
+On a real 4–6 Mbit/s Windows line, a 22.6 MiB GitHub download took 34 s at 6
+Mbit/s; repeated runs on that line varied widely with network conditions.
+IDM, XDM and Motrix were not benchmarked: they have no unattended command
+line for repeatable timed runs.
 
 ## Licensing of bundled tools
 
