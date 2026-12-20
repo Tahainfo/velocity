@@ -78,3 +78,21 @@ Not yet run on Windows: the slow-line measurement fix.
   ~0.7 s). Pause latency on Linux is ~5 ms. Both tests now use ~4 s downloads
   and assert that a pause takes < 1 s, so a slow pause on Windows would be
   reported as such. Not yet re-run on Windows.
+
+## Fourth run — `1e2b41c`, 2026-12-20
+
+`validation/run-20261220-133723`: 33 steps, 30 passed, 3 failed.
+
+* **cargo test 84/84 on Windows** (pause tests fixed), clippy 0 warnings,
+  e2e 7/7, installers, install + restart, all local download tests
+  (resume 1.012×), all media except Vimeo (sign-in required, 2 failures).
+* HTTPS from GitHub: SHA-256 ok but 1.05 Mbit/s average (34 s at 6 Mbit/s in
+  the third run). Time to first byte was 2.9 s, and the measured rate swung
+  between 0.4 and 4 Mbit/s with the number of connections unchanged; curl
+  could not even connect to proof.ovh.net in the same run. The controller
+  logged real (non-zero) rates and stepped between 2 and 8 connections;
+  its "back to N" decisions in this run follow that noise. Not enough
+  evidence to call this an engine regression or to rule one out: it needs
+  back-to-back VELOCITY vs curl runs on the same line.
+* Internet benchmark: proof.ovh.net unreachable for all three tools
+  (network).
