@@ -360,11 +360,12 @@ if (Test-Path $Dl) {
         'http://speedtest.tele2.net/100MB.zip'
       )
       $url = $null
+      # Check reachability the way the tools connect (curl, no system proxy,
+      # a real GET): Invoke-WebRequest can succeed through the Windows proxy
+      # settings while direct connections time out (seen on 2026-12-20).
       foreach ($c in $candidates) {
-        try {
-          $h = Invoke-WebRequest $c -Method Head -UseBasicParsing -TimeoutSec 10
-          if ($h.StatusCode -eq 200) { $url = $c; break }
-        } catch { }
+        $probe = Invoke-Logged "inet-preflight" curl @('-sS', '-o', 'NUL', '-r', '0-0', '--connect-timeout', '10', '--max-time', '20', '-w', '%{http_code}', $c)
+        if ($probe.Code -eq 0 -and ($probe.Out -match '^(200|206)')) { $url = $c; break }
       }
       if (-not $url) { return @{ status = 'skip'; detail = "no public test file reachable from this network: $($candidates -join ', ')" } }
       $rows = @(); $hashes = @{}

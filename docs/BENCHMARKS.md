@@ -183,6 +183,15 @@ What changed:
   8.17 → 5.81 s.
 * **Checkpoint every 250 ms instead of 1 s** — see §9.
 
+**Slow-line measurement fix** (found by the second Windows run: on a ~4
+Mbit/s line the controller logged "0.0 Mbit/s" and climbed blindly to 16
+connections). Rates now use received bytes and windows need ≥ 1 MiB (max 4 s).
+Median of 3, previous build vs fixed build: 60 KB/s per connection 31.2 →
+**18.6 s** (previous build varied 21.9–31.2 s); 4 Mbit/s shared line 17.5 →
+17.2 s (line limit 16.8 s); 100 Mbit/s 4.20 → 4.19 s; 12 Mbit/s per connection
+3.05 → 3.02 s. A 256 KiB minimum was also tried: 21.3 s on the slow profile,
+so 1 MiB was kept.
+
 Tried and **reverted** because it measured worse: not lowering the target when
 little work is left (429 profile 5.40 → 5.72 s median).
 

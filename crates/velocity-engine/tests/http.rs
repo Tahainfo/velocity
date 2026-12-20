@@ -589,3 +589,29 @@ async fn request_headers_are_sent_on_inspection_too() {
         "{e:?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn slow_connections_are_measured_not_read_as_zero() {
+    // 40 KB/s per connection: a worker fills its 256 KiB write buffer only
+    // every ~6 s. Rates used to be counted at flush time, so the controller
+    // saw 0 bit/s and probed blindly (seen on a real ~4 Mbit/s Windows line).
+    let s = server().await;
+    let d = tempfile::tempdir().unwrap();
+    let size = 1024 * 1024;
+    let o = engine()
+        .start(req(
+            s.url(&format!("/file/{size}?seed=21&rate=40000&pool=slow")),
+            d.path(),
+            ADAPTIVE,
+        ))
+        .wait()
+        .await
+        .unwrap();
+    assert_content(o.path.as_ref().unwrap(), 21, size);
+    let first = o.decisions.first().expect("controller made a decision");
+    assert!(
+        first.throughput_bps > 0.0,
+        "first decision measured 0 bit/s: {:#?}",
+        o.decisions
+    );
+}

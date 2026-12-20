@@ -53,7 +53,11 @@ decision is recorded with a human-readable reason and shown in the UI.
 
 1. Start at `min` (Balanced profile: 2), or at the level learned for the
    host in previous downloads.
-2. Measurement windows are 250 ms. After each change the engine waits
+2. Measurement windows are 250 ms **and** at least 1 MiB of received data
+   (at most 4 s). Rates count bytes as they arrive from the network, not
+   when workers flush to disk; workers also flush every 500 ms. Before this,
+   a slow line (~4 Mbit/s, found on a real Windows PC) read as 0 bit/s in
+   most windows and the controller probed blindly. After each change the engine waits
    max(window, 3 × time-to-first-byte) before measuring — new connections need
    handshakes and slow start, which take longer on high-latency links.
 3. Gain ≥ 10 % → keep climbing (double if gain ≥ 50 %, else +25 %).

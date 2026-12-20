@@ -298,6 +298,10 @@ struct Ctx {
     live: AtomicUsize,
     target: AtomicUsize,
     fetched: AtomicU64,
+    /// Bytes received from the network (before the disk writer). Used for
+    /// rates: `fetched` only moves when a worker flushes its buffer, which on
+    /// a slow connection is seconds apart and made 250 ms windows read 0.
+    received: AtomicU64,
     retries: AtomicU64,
     rate_limited: AtomicU64,
     started: Instant,
@@ -486,6 +490,7 @@ impl Job {
             live: AtomicUsize::new(0),
             target: AtomicUsize::new(1),
             fetched: AtomicU64::new(0),
+            received: AtomicU64::new(0),
             retries: AtomicU64::new(inspect_retries),
             rate_limited: AtomicU64::new(0),
             started,
@@ -582,7 +587,8 @@ impl Job {
             }
 
             let now = Instant::now();
-            let fetched = ctx.fetched.load(Acquire);
+            // network bytes (live); never less than what reached the disk
+            let fetched = ctx.received.load(Acquire).max(ctx.fetched.load(Acquire));
             // ---- progress (~4 Hz) ----
             let dt = now.duration_since(last_tick.0).as_secs_f64();
             if dt >= tick.as_secs_f64() * 0.9 {
@@ -605,7 +611,10 @@ impl Job {
                     };
                     ctx.pool.lock().unwrap().set_split_threshold(worth);
                 }
-                let downloaded = resumed + fetched;
+                let mut downloaded = resumed + fetched;
+                if let Some(t) = total {
+                    downloaded = downloaded.min(t);
+                }
                 let _ = self.progress.send(ProgressSnapshot {
                     downloaded_bytes: downloaded,
                     total_bytes: total,
@@ -652,7 +661,14 @@ impl Job {
                             measuring = Some((now, fetched));
                             None
                         }
-                        Some((t0, f0)) if now.duration_since(t0) >= window => {
+                        // A window must hold enough data to mean something: on
+                        // slow links bytes arrive in bursts seconds apart and a
+                        // 250 ms window reads 0 or a spike.
+                        Some((t0, f0))
+                            if now.duration_since(t0) >= window
+                                && (fetched - f0 >= MIN_WINDOW_BYTES
+                                    || now.duration_since(t0) >= MAX_WINDOW) =>
+                        {
                             let tput = (fetched - f0) as f64 / now.duration_since(t0).as_secs_f64();
                             measuring = Some((now, fetched));
                             let cap = ctx.pool.lock().unwrap().useful_parallelism();
@@ -1003,6 +1019,15 @@ async fn flush(ctx: &Ctx, id: u64, pos: &mut u64, buf: &mut BytesMut) -> Result<
     Ok(*pos >= end)
 }
 
+/// Smallest amount of data a controller measurement window must contain
+/// (unless it reaches MAX_WINDOW). Fast links reach it well inside 250 ms.
+const MIN_WINDOW_BYTES: u64 = 1024 * 1024;
+const MAX_WINDOW: Duration = Duration::from_secs(4);
+
+/// Longest a worker keeps received bytes in memory before handing them to
+/// the disk writer.
+const FLUSH_EVERY: Duration = Duration::from_millis(500);
+
 async fn stream_once(
     ctx: &Ctx,
     id: u64,
@@ -1096,6 +1121,7 @@ async fn stream_once(
 
     let wb = ctx.opts.write_buffer_bytes.max(16 * 1024);
     let mut buf = BytesMut::with_capacity(wb);
+    let mut last_flush = Instant::now();
     let mut pos = start;
     let mut progressed = false;
     let mut stream = resp.bytes_stream();
@@ -1144,8 +1170,12 @@ async fn stream_once(
                     chunk.advance(n);
                     skip -= n as u64;
                 }
+                ctx.received.fetch_add(chunk.len() as u64, AcqRel);
                 buf.extend_from_slice(&chunk);
-                if buf.len() >= wb {
+                // Flush on size, or after FLUSH_EVERY on slow connections so
+                // checkpoints, work stealing and resume see recent data.
+                if buf.len() >= wb || (!buf.is_empty() && last_flush.elapsed() >= FLUSH_EVERY) {
+                    last_flush = Instant::now();
                     if flush(ctx, id, &mut pos, &mut buf).await? {
                         return Ok(SegEnd::Done);
                     }

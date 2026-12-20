@@ -36,3 +36,27 @@ Not yet re-validated on Windows: the phase-2 engine changes made after
 `06d4db7` (probe reuse, rate-aware splitting, 429 handling, 250 ms
 checkpoints, stale-connection resend, media path form). Run
 `tools\windows\validate.ps1` again to cover them.
+
+## Second run — phase-2 engine (`4a7b215`), 2026-12-20
+
+`validation/run-20261220-022741`: **33 steps, 30 passed, 3 failed.**
+
+* cargo test **83/83**, clippy 0 warnings, release build, Playwright 7/7
+  (screen switches 48–68 ms), MSI + NSIS built (unsigned), installed,
+  launched twice, database ok.
+* Downloads: single stream, fixed-8, adaptive, kill -9 + resume (66 MiB
+  kept, **1.007×** bytes sent, was 1.044× with 1 s checkpoints), non-ASCII
+  path, SSRF blocks: all pass.
+* **HTTPS from GitHub vs official SHA-256: pass** (22.6 MiB) — but only
+  1.1 Mbit/s average, with the controller logging 0.0 Mbit/s and climbing
+  to 15 connections. That exposed the slow-line measurement bug fixed in
+  the next commit (BENCHMARKS.md §7).
+* Media: YouTube (audio-only, 480p merged, video-only), **Wikimedia
+  Commons** (vp9+opus webm, 31 subtitle languages listed), Mux HLS, Akamai
+  DASH: all pass. Vimeo again "requires signing in" (2 failures, expected).
+* Internet benchmark: **fail, network** — proof.ovh.net timed out for
+  VELOCITY, curl and aria2 alike, although PowerShell's HEAD check reached
+  it (likely through the Windows proxy settings). The script now checks
+  reachability with a real curl request.
+
+Not yet run on Windows: the slow-line measurement fix.
