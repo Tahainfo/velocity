@@ -244,11 +244,14 @@ function Start-BenchServer {
   for ($i = 0; $i -lt 50; $i++) { try { Invoke-WebRequest "$SrvUrl/stats" -UseBasicParsing -TimeoutSec 2 | Out-Null; return $p } catch { Start-Sleep -Milliseconds 200 } }
   throw 'bench server did not start'
 }
-function Srv-Get([string]$path) {
-  $c = (Invoke-WebRequest "$SrvUrl$path" -UseBasicParsing).Content
+# Windows PowerShell 5.1 returns .Content as byte[] for non-text content
+# types (GitHub serves SHA2-256SUMS as application/octet-stream).
+function Web-Text([string]$url) {
+  $c = (Invoke-WebRequest $url -UseBasicParsing).Content
   if ($c -is [byte[]]) { return [System.Text.Encoding]::UTF8.GetString($c) }
   return [string]$c
 }
+function Srv-Get([string]$path) { Web-Text "$SrvUrl$path" }
 function Expected-Sha([int64]$size, [int]$seed) { (Srv-Get "/sha256/$size`?seed=$seed").Trim() }
 function Sent-Bytes { [int64]((Srv-Get '/stats' | ConvertFrom-Json).bytes_sent) }
 
@@ -320,8 +323,9 @@ if (Test-Path $Dl) {
     'localhost, 169.254.169.254 and file:// refused'
   }
   Step 'https-real-file-official-hash' {
-    $sums = (Invoke-WebRequest 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS' -UseBasicParsing).Content
-    $line = ($sums -split "`n" | Where-Object { $_ -match '\syt-dlp\.exe$' } | Select-Object -First 1)
+    $sums = Web-Text 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS'
+    $line = ($sums -split "`r?`n" | Where-Object { $_ -match '\syt-dlp\.exe\s*$' } | Select-Object -First 1)
+    if (-not $line) { throw 'yt-dlp.exe not found in the official SHA2-256SUMS' }
     $exp = ($line -split '\s+')[0].ToLower()
     $x = Dl-Get 'dl-https-github' 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' "$T\https" @('--sha256', $exp)
     if (-not $x.j.ok) { throw "failed: $($x.j.error)" }
@@ -331,28 +335,43 @@ if (Test-Path $Dl) {
   # ---- real-internet comparison on this connection (same file, alternating tools)
   if (-not $SkipInternetBench) {
     Step 'internet-benchmark' {
-      $url = 'https://proof.ovh.net/files/100Mb.dat'
+      # PowerShell variable names are case-insensitive: never name a loop
+      # variable $t here, it would shadow $T (the downloads folder).
+      $candidates = @(
+        'https://speed.cloudflare.com/__down?bytes=104857600',
+        'https://proof.ovh.net/files/100Mb.dat',
+        'http://speedtest.tele2.net/100MB.zip'
+      )
+      $url = $null
+      foreach ($c in $candidates) {
+        try {
+          $h = Invoke-WebRequest $c -Method Head -UseBasicParsing -TimeoutSec 10
+          if ($h.StatusCode -eq 200) { $url = $c; break }
+        } catch { }
+      }
+      if (-not $url) { return @{ status = 'skip'; detail = "no public test file reachable from this network: $($candidates -join ', ')" } }
       $rows = @(); $hashes = @{}
       $tools = @('velocity', 'curl'); if ($pre.aria2) { $tools += 'aria2' }
       for ($i = 1; $i -le 3; $i++) {
-        foreach ($t in $tools) {
-          $d = "$T\inet\$t-$i"; New-Item -ItemType Directory -Force -Path $d | Out-Null
+        foreach ($tool in $tools) {
+          $d = Join-Path $T "inet\$tool-$i"; New-Item -ItemType Directory -Force -Path $d | Out-Null
           $sw = [Diagnostics.Stopwatch]::StartNew()
-          switch ($t) {
-            'velocity' { $r = Invoke-Logged "inet-$t-$i" $Dl @('get', $url, '--dir', $d, '--name', 'out.bin'); $ok = (Get-Json $r.Out).ok }
-            'curl' { $r = Invoke-Logged "inet-$t-$i" curl @('-sS', '--fail', '-L', '-o', "$d\out.bin", $url); $ok = $r.Code -eq 0 }
-            'aria2' { $r = Invoke-Logged "inet-$t-$i" aria2c @('-x', '16', '-s', '16', '-k', '1M', '--file-allocation=none', '-q', '-d', $d, '-o', 'out.bin', $url); $ok = $r.Code -eq 0 }
+          switch ($tool) {
+            'velocity' { $r = Invoke-Logged "inet-$tool-$i" $Dl @('get', $url, '--dir', $d, '--name', 'out.bin'); $ok = [bool](Get-Json $r.Out).ok }
+            'curl' { $r = Invoke-Logged "inet-$tool-$i" curl @('-sS', '--fail', '-L', '--connect-timeout', '20', '-o', "$d\out.bin", $url); $ok = $r.Code -eq 0 }
+            'aria2' { $r = Invoke-Logged "inet-$tool-$i" aria2c @('-x', '16', '-s', '16', '-k', '1M', '--file-allocation=none', '-q', '-d', $d, '-o', 'out.bin', $url); $ok = $r.Code -eq 0 }
           }
           $secs = $sw.Elapsed.TotalSeconds
           $h = if ($ok) { (Get-FileHash "$d\out.bin" -Algorithm SHA256).Hash } else { 'FAILED' }
-          $hashes[$h] = 1
+          if ($ok) { $hashes[$h] = 1 }
           $size = if ($ok) { (Get-Item "$d\out.bin").Length } else { 0 }
-          $rows += [ordered]@{ tool = $t; trial = $i; ok = $ok; seconds = [Math]::Round($secs, 2); mbit_s = $(if ($ok) { [Math]::Round($size * 8 / 1e6 / $secs, 1) } else { 0 }) }
+          $rows += [ordered]@{ tool = $tool; trial = $i; ok = $ok; seconds = [Math]::Round($secs, 2); mbit_s = $(if ($ok) { [Math]::Round($size * 8 / 1e6 / $secs, 1) } else { 0 }) }
           Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue
         }
       }
-      $summary = ($tools | ForEach-Object { $t = $_; $v = $rows | Where-Object { $_.tool -eq $t -and $_.ok } | ForEach-Object { $_.seconds } | Sort-Object; "$t median $($v[[int][Math]::Floor($v.Count/2)])s ($($v.Count)/3 ok)" }) -join '; '
-      @{ status = $(if ($hashes.Count -eq 1) { 'pass' } else { 'fail' }); detail = "$url : $summary; identical content across tools: $($hashes.Count -eq 1)"; data = $rows }
+      $summary = ($tools | ForEach-Object { $name = $_; $v = @($rows | Where-Object { $_.tool -eq $name -and $_.ok } | ForEach-Object { $_.seconds } | Sort-Object); $med = if ($v.Count) { $v[[int][Math]::Floor($v.Count / 2)] } else { 'n/a' }; "$name median ${med}s ($($v.Count)/3 ok)" }) -join '; '
+      $allOk = -not ($rows | Where-Object { -not $_.ok })
+      @{ status = $(if ($allOk -and $hashes.Count -eq 1) { 'pass' } else { 'fail' }); detail = "$url : $summary; identical content across tools: $($hashes.Count -eq 1)"; data = $rows }
     }
   }
 }

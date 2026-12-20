@@ -32,6 +32,7 @@ struct Args {
     buffer_kb: Option<usize>,
     window_ms: Option<u64>,
     min_seg_kb: Option<u64>,
+    ckpt_ms: Option<u64>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -53,6 +54,7 @@ fn parse() -> Result<Args, String> {
         buffer_kb: None,
         window_ms: None,
         min_seg_kb: None,
+        ckpt_ms: None,
     };
     while let Some(f) = it.next() {
         let mut val = || it.next().ok_or(format!("{f} needs a value"));
@@ -67,6 +69,9 @@ fn parse() -> Result<Args, String> {
             "--subs" => a.subs = true,
             "--no-hash" => a.no_hash = true,
             "--buffer-kb" => a.buffer_kb = Some(val()?.parse().map_err(|_| "bad --buffer-kb")?),
+            "--checkpoint-ms" => {
+                a.ckpt_ms = Some(val()?.parse().map_err(|_| "bad --checkpoint-ms")?)
+            }
             "--min-seg-kb" => a.min_seg_kb = Some(val()?.parse().map_err(|_| "bad --min-seg-kb")?),
             "--window-ms" => a.window_ms = Some(val()?.parse().map_err(|_| "bad --window-ms")?),
             other => return Err(format!("unknown flag {other}")),
@@ -129,6 +134,9 @@ async fn get(a: &Args, policy: NetworkPolicy) -> Result<serde_json::Value, Strin
     r.options.expected_sha256 = a.sha256.clone();
     if let Some(kb) = a.buffer_kb {
         r.options.write_buffer_bytes = kb * 1024;
+    }
+    if let Some(ms) = a.ckpt_ms {
+        r.options.checkpoint_interval_ms = ms.max(50);
     }
     if let Some(kb) = a.min_seg_kb {
         r.options.min_segment_bytes = kb * 1024;

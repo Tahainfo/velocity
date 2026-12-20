@@ -56,7 +56,7 @@ impl Default for DownloadOptions {
             preallocate: true,
             compute_sha256: false,
             expected_sha256: None,
-            checkpoint_interval_ms: 1000,
+            checkpoint_interval_ms: 250,
             adaptive_window_ms: 250,
             user_agent: concat!("VELOCITY/", env!("CARGO_PKG_VERSION")).to_string(),
         }
