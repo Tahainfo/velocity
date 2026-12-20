@@ -22,9 +22,11 @@ latency is a delay before response headers (time-to-first-byte). TCP itself
 runs over loopback, so effects such as slow start over a real high-RTT path
 are **not** reproduced. `tc netem` was not available in this environment.
 
-**Not compared:** IDM, XDM, Motrix (Windows/desktop apps) and aria2 (could not
-be downloaded here). Browsers were not compared. These comparisons must be
-run on Windows — see ROADMAP.md.
+**Sections 1–6 are the phase-1 baseline** (VELOCITY vs curl/wget, engine in
+the benchmark process). **Sections 7–9 are phase 2**: every tool, VELOCITY
+included, runs as a separate process (`velocity-dl`), CPU time and peak RSS
+come from `wait4`, and aria2 1.37.0 and headless Chrome (Playwright, real
+browser download manager) are compared. See §8 for what was *not* compared.
 
 Caveats: two profiles (100 Mbit/s and the per-connection profile) partially
 overlapped with compilation/UI tests in the first run; both are bandwidth-
@@ -142,6 +144,115 @@ Write-buffer experiment (fixed 8, 1 GiB): 64 KiB 1.05 s, **256 KiB 0.98–1.10 s
 * The UI stayed responsive with three concurrent downloads: screen switches
   took 47–75 ms (Playwright, headless Chrome).
 * Memory of the Tauri app on Windows (WebView2) was **not measured**.
+
+## 7. Phase 2 engine changes: before/after (A/B)
+
+Baseline = commit `06d4db7`, after = `7c31adf`, run interleaved (A, B, A, B …)
+against the same server, 10 trials each. Raw data:
+`benchmarks/results/phase2-ab-*`.
+
+| profile | tool | before median s | after median s | change | before p95 | after p95 |
+|---|---|---|---|---|---|---|
+| 1 MiB, 30 ms TTFB | adaptive | 0.106 | 0.074 | **−29 %** | 0.107 | 0.080 |
+| 1 MiB, 30 ms TTFB | fixed-8 | 0.106 | 0.073 | **−31 %** | 0.109 | 0.074 |
+| 50 MiB, 100 Mbit/s, 40 ms | adaptive | 4.264 | 4.219 | −1.1 % | 4.284 | 4.245 |
+| 25 MiB, 30 Mbit/s, 200 ms | adaptive | 7.476 | 7.379 | −1.3 % | 7.477 | 7.528 |
+| 12 Mbit/s per connection | adaptive | 3.328 | 3.018 | −9.3 % | 3.391 | 3.060 |
+| 429 above 4 connections | adaptive | 6.047 | 5.795 | −4.2 % | 8.613 | 8.175 |
+| 429 above 4 connections | fixed-8 | 5.528 | 4.723 | −14.6 % | 5.587 | 4.797 |
+| 20 % cuts + 5 % 500s | adaptive | 4.272 | 4.234 | −0.9 % | 4.522 | 4.298 |
+| 1 GiB, 1 Gbit/s | adaptive | 8.602 | 8.579 | −0.3 % | 8.687 | 8.585 |
+
+No profile got slower; CPU time per download was unchanged (±0.01 s).
+What changed:
+
+* **Probe reuse** — the inspection request is `bytes=0-` and its body becomes
+  the first worker's stream: one round trip fewer before data flows (the
+  1 MiB rows). Tests prove a fixed-1 download now makes exactly one request.
+* **Rate-aware splitting** — a range is split even below `min_segment` (down
+  to 256 KiB pieces) when its second half would still take ≥ 4 TTFB at the
+  measured per-connection rate. Shortens the tail on throttled servers
+  (per-connection-capped and 429 rows).
+* **Wall-clock controller ceilings** (15 s after a useless step up, 60 s
+  after 429/503, re-probe every 10 s): with 250 ms windows, window-counted
+  ceilings re-tested a connection-limited server four times as often.
+* **429 right after a step up returns to the previous level** instead of
+  halving. Before: "limit 4, probed 5" → 2 connections for a minute (the
+  8.2–8.6 s p95 above). After the change, the same profile measured
+  separately (12 interleaved trials each): median 5.86 → 5.58 s, worst
+  8.17 → 5.81 s.
+* **Checkpoint every 250 ms instead of 1 s** — see §9.
+
+Tried and **reverted** because it measured worse: not lowering the target when
+little work is left (429 profile 5.40 → 5.72 s median).
+
+## 8. Competitive lab (phase 2)
+
+Run `benchmarks/results/phase2-competitive` (commit `7c31adf`, 2 vCPU Xeon @ 2.10 GHz
+VM, idle). aria2 1.37.0 with `-x16 -s16 -k1M` and with one connection; curl
+8.5.0; Chrome for Testing 158 headless via Playwright, timed from click to completed
+download. Every file was SHA-256 checked. Medians in seconds (p95 in the raw
+data); **bold** = fastest within 2 %.
+
+| scenario | VELOCITY adaptive | VELOCITY fixed-8 | aria2 x16 | aria2 x1 | curl | Chrome |
+|---|---|---|---|---|---|---|
+| 1 MiB, 100 Mbit/s, 30 ms | **0.07** | **0.07** | 0.09 | 0.09 | 0.08 | 0.10 |
+| 50 MiB home line 100 Mbit/s | **4.22** | 4.25 | 4.25 | 4.24 | **4.20** | 4.24 |
+| 25 MiB, 30 Mbit/s, 200 ms TTFB | 7.31 | 7.38 | 7.29 | **7.18** | **7.15** | **7.19** |
+| 12 Mbit/s per connection | 3.06 | 2.30 | **2.18** | 17.50 | 17.47 | 17.50 |
+| server without ranges | **4.21** | **4.21** | 4.31 | 4.23 | **4.19** | 4.24 |
+| 429 above 4 connections | 5.78 | **4.77** | 4.92 | 17.50 | 17.47 | – |
+| 20 % cuts + 5 % 500s | **4.23** | 4.27 | 4.27 | 4.24 | **4.20** (1/6 failed) | 4.24 |
+| killed after 2 s, resumed | 5.25 → **4.50**¹ | 5.35 → 4.51¹ | 6.33 | 6.24 | **4.19** | – |
+| 4 simultaneous, shared 100 Mbit/s | 9.39 | **8.76** | **8.71** | 17.81 | 17.71 | – |
+| 1 GiB, 1 Gbit/s | **8.58** | **8.59** | 8.95 | 8.91 | **8.57** | 8.89 |
+
+¹ after the 250 ms checkpoint change (§9); the competitive run used 1 s.
+
+| resources (median per download) | VELOCITY | aria2 x16 | curl |
+|---|---|---|---|
+| peak RSS, 50 MiB at 100 Mbit/s | 9–11 MB | 31 MB | 10 MB |
+| peak RSS, 1 GiB at 1 Gbit/s | 21–22 MB | 31 MB | 10 MB |
+| CPU, 1 GiB | 1.45–1.51 s | 1.57 s | 1.21 s |
+| re-downloaded bytes on resume | 1.06× (was 1.24×) | 1.48× | 1.00× |
+
+What this shows, honestly:
+
+* **When the link is the bottleneck, every tool is within ~1–2 %.** Extra
+  connections cannot beat a full pipe; VELOCITY matches curl there.
+* **Where servers throttle per connection, segmentation wins by 5–8×**
+  (VELOCITY, aria2) over single-connection tools (curl, Chrome, aria2 x1).
+* **VELOCITY's adaptive mode is still 30–40 % slower than aria2 x16 / fixed-8
+  on per-connection-capped servers** (3.06 vs 2.18 s): it starts at 2
+  connections and climbs as measurements justify it, while aria2 opens 16
+  at once. That is the cost of not hammering servers that do not need it;
+  it is the main remaining gap.
+* **On a server that answers 429 above 4 connections, VELOCITY adaptive
+  (5.78 s) is 18 % slower than aria2 x16 (4.92 s)**, which retries silently
+  and kept 4 working connections. VELOCITY sends far fewer rejected requests
+  than its own fixed-8 mode (12 vs 72 retries).
+* **Resume**: curl `-C -` re-sends nothing because it trusts the file size;
+  VELOCITY only trusts bytes covered by an fsync'ed checkpoint (safer after a
+  power loss), which costs 6 % extra transfer with 250 ms checkpoints.
+  aria2 re-downloaded 48 % with its default control-file save interval.
+* **Memory**: VELOCITY's engine process uses about a third of aria2 x16's RSS.
+* **Reliability**: no VELOCITY failure in any phase-2 run; curl failed 1 of 6
+  runs on the unstable profile (it does not retry by default).
+
+**Not compared, and why:** IDM, XDM and Motrix are Windows/desktop GUI
+applications without an unattended command-line mode suitable for timed,
+repeated trials, and none was installed on the test machines; Microsoft Edge
+was not available in the Linux lab. No numbers for them are claimed. The
+Windows validation script detects them and benchmarks curl/aria2 against a
+public file on the user's real connection.
+
+## 9. Checkpoint interval
+
+Killed after 2 s at 100 Mbit/s, resumed (6 trials): checkpoint every 1 s →
+1.24× bytes transferred, 5.25 s; every 250 ms → **1.06×, 4.50 s**. 1 GiB at
+1 Gbit/s and 512 MiB unthrottled, 5 alternating trials each: 8.59 vs 8.57 s
+and 0.74 vs 0.69 s — no measurable cost on this disk. (fsync cost on NTFS has
+not been measured separately.)
 
 ## Reproduce
 

@@ -1,0 +1,11 @@
+profile,tool,trial,size_bytes,ok,seconds,avg_mbit_s,peak_mbit_s,ttfb_ms,connections,retries,cpu_seconds,rss_mb,error
+comp-large-1g,velocity-adaptive,0,1073741824,true,8.5765,1001.56,1191.81,13,4,0,1.475,20.8,
+comp-large-1g,velocity-fixed-8,0,1073741824,true,8.5882,1000.20,1161.70,12,8,0,1.478,19.4,
+comp-large-1g,velocity-fixed-8,1,1073741824,true,8.5987,998.98,1171.06,13,8,0,1.554,20.4,
+comp-large-1g,velocity-adaptive,1,1073741824,true,8.5808,1001.07,1184.78,12,4,0,1.441,19.9,
+comp-large-1g,velocity-adaptive,2,1073741824,true,8.5738,1001.88,1185.05,13,4,0,1.522,20.2,
+comp-large-1g,velocity-fixed-8,2,1073741824,true,8.5797,1001.19,1162.65,12,8,0,1.521,19.9,
+comp-large-1g,velocity-fixed-8,3,1073741824,true,8.5846,1000.63,1176.29,14,8,0,1.513,22.3,
+comp-large-1g,velocity-adaptive,3,1073741824,true,8.5849,1000.59,1190.75,12,4,0,1.420,22.3,
+comp-large-1g,velocity-adaptive,4,1073741824,true,8.5793,1001.24,1192.60,12,4,0,1.572,20.9,
+comp-large-1g,velocity-fixed-8,4,1073741824,true,8.6292,995.45,1170.70,12,8,0,1.606,21.2,

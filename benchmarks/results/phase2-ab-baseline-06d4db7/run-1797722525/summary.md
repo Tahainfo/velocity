@@ -1,0 +1,24 @@
+# VELOCITY benchmark summary
+
+- **arch**: x86_64
+- **aria2**: aria2 version 1.37.0
+- **cpu**: Intel(R) Xeon(R) Processor @ 2.10GHz
+- **cpus**: 2
+- **curl**: curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3.1.zlib-ng brotli/1.1.0 zstd/1.5.5 libidn2/2.3.7 libpsl/0.21.2 (+libidn2/2.3.7) libssh/0.10.6/openssl/zlib nghttp2/1.59.0 librtmp/2.3 OpenLDAP/2.6.10
+- **memory**: 8216064 kB
+- **node**: v22.23.5
+- **os**: linux
+- **unavailable_tools**: 
+- **velocity**: 0.1.0
+- **wget**: GNU Wget 1.21.4 built on linux-gnu.
+
+## comp-high-latency — 25 MiB
+
+slow, far server: shared 30 Mbit/s, 200 ms TTFB, 25 MiB
+
+Server query: `pool=cl&pool_rate=3750000&latency_ms=200`
+
+| tool | runs | fail | median s | p95 s | stddev s | median Mbit/s | median CPU s | peak RSS MB | conns | retries | bytes sent / size |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| velocity-adaptive | 6 | 0 | 7.48 | 7.48 | 0.026 | 28.1 | 0.10 | 8 | 5 | 0 | 1.01 |
+| velocity-fixed-8 | 6 | 0 | 7.51 | 7.52 | 0.009 | 28.0 | 0.10 | 9 | 8 | 0 | 1.02 |

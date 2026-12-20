@@ -39,6 +39,23 @@ param(
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+# A click in a console window with QuickEdit on enters "Select" mode, which
+# blocks every write to the console and so freezes this script until Esc is
+# pressed. Turn QuickEdit off for this console only (restored on exit by
+# Windows when the console closes; the user's default is not changed).
+try {
+  Add-Type -Namespace VelocityValidate -Name Con -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int h);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out uint m);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr h, uint m);
+'@
+  $hIn = [VelocityValidate.Con]::GetStdHandle(-10); $mode = 0
+  if ([VelocityValidate.Con]::GetConsoleMode($hIn, [ref]$mode)) {
+    # clear ENABLE_QUICK_EDIT_MODE (0x40), keep ENABLE_EXTENDED_FLAGS (0x80)
+    [void][VelocityValidate.Con]::SetConsoleMode($hIn, (($mode -band (-bnot 0x40)) -bor 0x80))
+  }
+} catch { }
 if ($Quick) { $SkipTauri = $true; $SkipMedia = $true; $SkipE2E = $true; $SkipInternetBench = $true }
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

@@ -1,0 +1,13 @@
+profile,tool,trial,size_bytes,ok,seconds,avg_mbit_s,peak_mbit_s,ttfb_ms,connections,retries,cpu_seconds,rss_mb,error
+comp-per-conn-capped,velocity-adaptive,0,26214400,true,3.3694,62.24,100.67,63,8,0,0.074,9.4,
+comp-per-conn-capped,velocity-fixed-8,0,26214400,true,2.2995,91.20,133.89,66,8,0,0.052,9.6,
+comp-per-conn-capped,velocity-fixed-8,1,26214400,true,2.2958,91.35,134.33,64,8,0,0.050,9.5,
+comp-per-conn-capped,velocity-adaptive,1,26214400,true,3.3911,61.84,100.68,64,8,0,0.071,9.5,
+comp-per-conn-capped,velocity-adaptive,2,26214400,true,3.3260,63.05,133.84,64,8,0,0.067,9.3,
+comp-per-conn-capped,velocity-fixed-8,2,26214400,true,2.2979,91.26,134.30,64,8,0,0.050,9.7,
+comp-per-conn-capped,velocity-fixed-8,3,26214400,true,2.2941,91.41,134.23,64,8,0,0.051,9.5,
+comp-per-conn-capped,velocity-adaptive,3,26214400,true,3.1430,66.72,121.29,64,15,0,0.077,10.0,
+comp-per-conn-capped,velocity-adaptive,4,26214400,true,3.3282,63.01,100.87,65,8,0,0.071,9.4,
+comp-per-conn-capped,velocity-fixed-8,4,26214400,true,2.2972,91.29,134.12,65,8,0,0.050,9.6,
+comp-per-conn-capped,velocity-fixed-8,5,26214400,true,2.2957,91.35,134.19,64,8,0,0.052,9.5,
+comp-per-conn-capped,velocity-adaptive,5,26214400,true,3.3268,63.04,100.80,64,8,0,0.067,9.4,
