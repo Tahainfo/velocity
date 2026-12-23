@@ -72,7 +72,7 @@ export function Extractor() {
     setAdding(true);
     try {
       const d = await api.addMedia(url.trim(), info, choice.kind === "preset" ? { preset: choice.preset } : { format: choice.format });
-      useDownloads.getState().upsert(d);
+      useDownloads.getState().addNew(d);
       toast({ kind: "success", title: "Video queued", body: info.title });
       go("downloads");
     } catch (e) {

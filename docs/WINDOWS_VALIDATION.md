@@ -96,3 +96,13 @@ Not yet run on Windows: the slow-line measurement fix.
   back-to-back VELOCITY vs curl runs on the same line.
 * Internet benchmark: proof.ovh.net unreachable for all three tools
   (network).
+
+## After the fourth run: two interface bugs (2026-12-23)
+
+Found through intermittent end-to-end failures on slower machines, fixed, and
+covered by a test that failed before each fix. Not yet re-run on the Windows
+PC used above.
+
+* A URL typed while the previous one was still being added was erased.
+* A download could stay displayed as "queued" while it was running, because a
+  late answer to "add" overwrote newer events.

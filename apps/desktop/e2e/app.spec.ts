@@ -85,11 +85,19 @@ test("queue respects concurrency and reorders", async ({ page }) => {
   await page.getByLabel("Simultaneous downloads").selectOption("1");
   await expect(page.getByText("Up to 1 downloads at once")).toBeVisible();
   await nav(page, "Downloads");
+  // Deliver the answer to the first add late, after its "downloading" event.
+  // It must neither wipe a URL typed meanwhile nor put the row back to "queued".
+  await page.route("**/invoke/add_download**", async (route) => {
+    const response = await route.fetch();
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({ response });
+  }, { times: 1 });
   await addUrl(page, `${SRV}/file/20000000?pool=q51&pool_rate=1000000&seed=51`);
   await addUrl(page, `${SRV}/file/20000001?pool=q52&pool_rate=1000000&seed=52`);
   await nav(page, "Queue");
   const rows = page.getByTestId("queue-row");
   await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("downloading");
   await expect(rows.nth(1)).toContainText("queued");
   await expect(rows.nth(1)).toContainText("20000001");
   await rows.nth(1).getByRole("button", { name: "Move up" }).click();

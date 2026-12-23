@@ -15,13 +15,15 @@ export function AddUrlBar({ autoFocus }: { autoFocus?: boolean }) {
   const valid = looksLikeUrl(url);
 
   async function addFile() {
-    if (!valid) return;
+    if (!valid || busy) return;
+    const submitted = url;
     setBusy(true);
     try {
-      const d = await api.addDownload(url.trim());
-      useDownloads.getState().upsert(d);
+      const d = await api.addDownload(submitted.trim());
+      useDownloads.getState().addNew(d);
       toast({ kind: "info", title: "Added to queue", body: d.url });
-      setUrl("");
+      // keep a new URL the user typed while this one was being added
+      setUrl((current) => (current === submitted ? "" : current));
     } catch (e) {
       toast({ kind: "error", title: "Could not add download", body: errorText(e) });
     } finally {

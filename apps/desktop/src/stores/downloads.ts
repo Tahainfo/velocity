@@ -9,6 +9,9 @@ interface DownloadsState {
   speedHistory: StatSample[];
   setAll: (list: DownloadView[]) => void;
   upsert: (d: DownloadView) => void;
+  /** Insert the answer to an "add" call. Backend events for the same download may
+   * already have arrived and are newer, so an existing entry is left alone. */
+  addNew: (d: DownloadView) => void;
   remove: (id: string) => void;
   applyProgress: (items: LiveProgress[], stats: Stats) => void;
 }
@@ -28,6 +31,7 @@ export const useDownloads = create<DownloadsState>((set) => ({
       const merged = d.live == null && prev?.live && isRunning(d.state) ? { ...d, live: prev.live } : d;
       return { byId: { ...s.byId, [d.id]: merged } };
     }),
+  addNew: (d) => set((s) => (s.byId[d.id] ? s : { byId: { ...s.byId, [d.id]: d } })),
   remove: (id) =>
     set((s) => {
       const next = { ...s.byId };

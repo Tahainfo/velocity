@@ -69,7 +69,7 @@ export function HistoryView() {
                         <IconButton
                           label="Retry"
                           onClick={() =>
-                            (live && live.state === "failed" ? api.retry(live.id) : api.addDownload(h.url).then((d) => useDownloads.getState().upsert(d)))
+                            (live && live.state === "failed" ? api.retry(live.id) : api.addDownload(h.url).then((d) => useDownloads.getState().addNew(d)))
                               .then(() => toast({ kind: "info", title: "Retrying", body: displayUrl(h.url) }))
                               .catch(fail("retry"))
                           }
