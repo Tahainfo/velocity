@@ -113,7 +113,11 @@ const heading = () => evaluate("document.querySelector('h1').textContent", 5000)
 const click = (name, within = "body") =>
   until(`button "${name}"`, () =>
     evaluate(`(() => {
-      const b = [...document.querySelectorAll(${JSON.stringify(within)} + " button")].find((b) => b.offsetParent && !b.disabled && (b.getAttribute("aria-label") ?? b.innerText).replace(/\\d+$/, "").replace(/^\\d+/, "").trim() === ${JSON.stringify(name)});
+      const b = [...document.querySelectorAll(${JSON.stringify(within)} + " button")].find((b) => {
+        const text = (b.getAttribute("aria-label") ?? b.innerText).trim();
+        // the Downloads tab also shows a number
+        return b.offsetParent && !b.disabled && (text === ${JSON.stringify(name)} || text.replace(/^\\d+\\s+|\\s+\\d+$/g, "") === ${JSON.stringify(name)});
+      });
       b?.click();
       return Boolean(b);
     })()`, 5000), 15_000);
@@ -207,6 +211,8 @@ await step("download goes on in the background", async () => {
   await call("add_download", { url: `${SRV}/file/60000000?seed=6&pool=b&pool_rate=800000` });
   await until("service", service, 10_000);
   sh("input keyevent KEYCODE_HOME");
+  await sleep(1500);
+  shot("launcher");
   sh("cmd statusbar expand-notifications");
   await sleep(2500);
   shot("notification");

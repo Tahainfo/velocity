@@ -76,11 +76,13 @@ jobs:
           $sums = (Get-Content release/SHA256SUMS.txt) -join "`n"
           $fence = '```'
           @"
-          Fast, crash-safe download manager for Windows, with video support built in.
+          Fast, crash-safe download manager for Windows and Android, with video support built in.
 
           ## Which file?
 
           Download **$($setup.Name)** and run it. It installs for the current user, without administrator rights. The ``.msi`` is for managed deployments.
+
+          **Android 7 or later:** ``VELOCITY_..._android_arm64-v8a.apk`` for nearly every phone, ``armeabi-v7a`` for old 32-bit ones. They are added a few minutes after the Windows files. See docs/ANDROID.md.
 
           The installers are **not code-signed**, so Windows SmartScreen shows a warning: choose *More info*, then *Run anyway*. You can compare the checksums below first.
 

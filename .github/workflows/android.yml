@@ -1,10 +1,12 @@
 name: Android
 
-# Builds the APKs and tests the app on Android emulators.
+# Builds the APKs and tests the app on Android emulators. For a "v*" tag they are
+# then added to that release, if they are signed with the permanent key.
 on:
   workflow_dispatch:
   push:
     branches: [main, android]
+    tags: ["v*"]
     paths-ignore: ["docs/**", "*.md"]
   pull_request:
     paths-ignore: ["docs/**", "*.md"]
@@ -20,6 +22,8 @@ jobs:
   build:
     name: Build APKs
     runs-on: ubuntu-latest
+    outputs:
+      permanent: ${{ steps.key.outputs.permanent }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -48,6 +52,23 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Find the NDK
         run: echo "NDK_HOME=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)" >> "$GITHUB_ENV"
+      - name: Signing key
+        id: key
+        working-directory: apps/desktop/src-tauri/gen/android
+        env:
+          SIGNING: ${{ secrets.ANDROID_SIGNING }}
+        run: |
+          umask 077
+          if [ -n "$SIGNING" ]; then
+            echo "$SIGNING" | tr -d ' \r\n' | base64 -d | tar -xzf - -C "$RUNNER_TEMP"
+            echo "permanent=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No ANDROID_SIGNING secret: these APKs get a temporary key"
+            P=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$RUNNER_TEMP/velocity.p12" -storetype PKCS12 -storepass "$P" -alias velocity -keyalg RSA -keysize 2048 -validity 30 -dname "CN=VELOCITY temporary test key"
+            echo "$P" > "$RUNNER_TEMP/velocity.pass"
+          fi
+          printf 'storeFile=%s\npassword=%s\nkeyAlias=velocity\n' "$RUNNER_TEMP/velocity.p12" "$(cat "$RUNNER_TEMP/velocity.pass")" > keystore.properties
       - name: Debug build for the emulator
         working-directory: apps/desktop
         run: pnpm tauri android build --ci --debug --apk --target x86_64 --split-per-abi
@@ -66,6 +87,14 @@ jobs:
           cp $O/x86_64/release/*.apk "apks/VELOCITY_${V}_android_x86_64.apk"
           B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           for f in apks/*.apk; do echo "== $f"; $B/aapt2 dump badging "$f" | grep -E "^package|sdkVersion|native-code"; $B/apksigner verify --print-certs "$f" | head -2; done
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/velocity.* apps/desktop/src-tauri/gen/android/keystore.properties
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VELOCITY-android-arm64
+          path: apks/*_arm64-v8a.apk
+          compression-level: 0
       - run: cargo build -p velocity-bench-server
       - run: cp target/debug/velocity-bench-server apks/
       - uses: actions/upload-artifact@v4
@@ -122,9 +151,36 @@ jobs:
         run: |
           sudo apt-get install -y imagemagick > /dev/null
           montage *.png -resize 300x -tile 7x -geometry +4+4 -background '#444' -label '%f' -quality 60 sheet.jpg
+          convert 01-home.png -crop x260+0+0 +repage a.png; convert 0*-launcher.png -crop x260+0+0 +repage b.png
+          convert a.png b.png -append -resize 800x -quality 70 bars.jpg; rm a.png b.png
+          echo "BARS-BEGIN"; base64 -w 200 bars.jpg; echo "BARS-END"
           echo "SHEET-BEGIN"; base64 -w 200 sheet.jpg; echo "SHEET-END"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-results-api${{ matrix.api }}
           path: android-results
+
+  publish:
+    name: Add the APKs to the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, emulator]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - if: needs.build.outputs.permanent != 'true'
+        run: |
+          echo "::error::The ANDROID_SIGNING secret is missing. An APK with a temporary key could never be updated, so it is not published. See docs/ANDROID.md."
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: velocity-android
+          path: apks
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd apks
+          sha256sum VELOCITY_*.apk > SHA256SUMS-android.txt
+          gh release upload "$GITHUB_REF_NAME" VELOCITY_*.apk SHA256SUMS-android.txt --clobber

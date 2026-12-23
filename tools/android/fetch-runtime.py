@@ -66,6 +66,17 @@ def fetch_native(work: pathlib.Path) -> None:
         repack(ff / "libffmpeg.zip.so", out / "libvffmpeg.zip.so")
 
 
+def licenses(work: pathlib.Path) -> None:
+    out = APP / "assets/licenses"
+    out.mkdir(parents=True, exist_ok=True)
+    root = pathlib.Path(__file__).resolve().parents[2]
+    (out / "GPL-3.0.txt").write_bytes((work / "LICENSE").read_bytes())
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        (out / name).write_bytes((root / name).read_bytes())
+    url = "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/THIRD_PARTY_LICENSES.txt"
+    (out / "YT-DLP-THIRD-PARTY-LICENSES.txt").write_bytes(urllib.request.urlopen(url, timeout=60).read())
+
+
 def fetch_ytdlp() -> None:
     get = lambda name: urllib.request.urlopen(YTDLP + name, timeout=60).read()
     data = get("yt-dlp")
@@ -86,4 +97,5 @@ def fetch_ytdlp() -> None:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         fetch_native(pathlib.Path(d))
+        licenses(pathlib.Path(d))
     fetch_ytdlp()

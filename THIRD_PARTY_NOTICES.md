@@ -1,4 +1,6 @@
-# Third-party software in the Windows installers
+# Third-party software in the installers and APKs
+
+## Windows
 
 VELOCITY itself is MIT licensed (see `LICENSE`). The installers published on
 GitHub Releases also contain these separate, unmodified programs. VELOCITY
@@ -12,3 +14,20 @@ starts them as external processes and does not link to them.
 The exact versions, with checksums, are listed in the notes of each release.
 You can replace any of these programs with your own copy in the installation
 folder.
+
+## Android
+
+The APKs contain these separate programs, which VELOCITY starts as external
+processes and does not link to. License texts are in `assets/licenses` inside
+the APK. `tools/android/fetch-runtime.py` shows where each comes from.
+
+| Program | License | Source code |
+|---|---|---|
+| FFmpeg 7.1, built by Termux with x264, x265 and other libraries | GPL v3 or later | <https://github.com/FFmpeg/FFmpeg>, build recipes: <https://github.com/termux/termux-packages> |
+| Python 3.12 with PyCryptodome, OpenSSL and other libraries, built by Termux | PSF License, Apache 2.0, BSD and others | <https://github.com/python/cpython>, build recipes: <https://github.com/termux/termux-packages> |
+| QuickJS | MIT | <https://bellard.org/quickjs/> |
+| yt-dlp | Unlicense | <https://github.com/yt-dlp/yt-dlp> |
+
+The Android builds of the first three are taken from
+<https://github.com/yausername/youtubedl-android> (GPL v3); VELOCITY does not
+use that project's own code.
