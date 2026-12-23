@@ -2,7 +2,7 @@
 
 # VELOCITY
 
-**A fast, crash-safe download manager for Windows, with video support built in.**
+**A fast, crash-safe download manager for Windows and Android, with video support built in.**
 
 Rust engine · Tauri 2 + React interface · MIT licensed
 
@@ -88,6 +88,8 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 ## Install
 
 > **Status: 0.2.1, pre-release.** The automated tests run on Windows and Linux for every change. Version 0.1.0 was also validated on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads; version 0.2.0 was checked there with a real 7-video YouTube playlist. See the [validation report](docs/WINDOWS_VALIDATION.md).
+>
+> **Android:** new, and not part of a release yet. It is tested on Android 14 and 16 emulators for every change, not on real phones so far. See [VELOCITY on Android](docs/ANDROID.md).
 
 1. Open the [Releases page](https://github.com/Tahainfo/velocity/releases) and download the latest `VELOCITY_..._x64-setup.exe`.
 2. Run it. No administrator rights are needed, and yt-dlp and FFmpeg are included.
@@ -129,6 +131,7 @@ cargo build --release -p velocity-benchmark
 | [Engine design](docs/ENGINE_DESIGN.md) | Work stealing, adaptive control, resume |
 | [Benchmarks](docs/BENCHMARKS.md) | Method, full results, how to reproduce |
 | [Security](docs/SECURITY.md) | Threat model and protections |
+| [Android](docs/ANDROID.md) | Install, use, build and signing of the Android app |
 | [Development](docs/DEVELOPMENT.md) | Setup, tests, Windows validation script |
 | [API contracts](docs/API_CONTRACTS.md) | Commands between interface and core |
 
