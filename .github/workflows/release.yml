@@ -58,9 +58,20 @@ jobs:
           $ff = (& (Join-Path $dir 'ffmpeg.exe') -version)[0]; if ($LASTEXITCODE) { throw 'ffmpeg does not run' }
           & (Join-Path $dir 'ffprobe.exe') -version | Select-Object -First 1
           $app = Start-Process (Join-Path $dir 'velocity-desktop.exe') -PassThru
-          Start-Sleep 15
+          # The first start also sets up WebView2, which can be slow on a cold machine.
+          $db = "$env:APPDATA/com.velocity.downloader/velocity.db"
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          while (-not (Test-Path $db)) {
+            if ($app.HasExited) { throw "app exited with $($app.ExitCode)" }
+            if ($clock.Elapsed.TotalSeconds -gt 90) {
+              Get-ChildItem "$env:LOCALAPPDATA/com.velocity.downloader" -Recurse -Filter velocity.log | Get-Content
+              throw 'database not created after 90 s'
+            }
+            Start-Sleep -Milliseconds 500
+          }
+          Write-Host "app ready after $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
+          Start-Sleep 5
           if ($app.HasExited) { throw "app exited with $($app.ExitCode)" }
-          if (-not (Test-Path "$env:APPDATA/com.velocity.downloader/velocity.db")) { throw 'database not created' }
           Stop-Process $app
           $sums = (Get-Content release/SHA256SUMS.txt) -join "`n"
           $fence = '```'
