@@ -115,7 +115,7 @@ hand in the app:
 * `youtube.com/@BlenderStudio/playlists` listed 15 playlists; "Project Gold"
   opened from there with 7 videos.
 * All 7 queued at 480p into one folder, three at a time: **7 completed, 0
-  failed**, 189.9 MB in about 5.5 minutes. One file was copied off the PC and
+  failed**, 189.9 MB in about 6 minutes. One file was copied off the PC and
   decoded from start to end without errors; the other six were only checked by
   the app's own result and their size.
 * Found: the average speed shown for finished videos was far too high, and rows
