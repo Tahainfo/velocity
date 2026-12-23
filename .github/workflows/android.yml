@@ -78,26 +78,20 @@ jobs:
     name: Emulator (API ${{ matrix.api }})
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 35]
+        api: [34, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: velocity-android
           path: apks
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: apps/desktop/pnpm-lock.yaml
-      - working-directory: apps/desktop
-        run: pnpm install --frozen-lockfile
       - name: Test media and server
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
@@ -121,11 +115,10 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           disable-animations: true
-          working-directory: apps/desktop
-          script: node ../../tools/android/emulator-test.mjs ../../apks/test-debug-x86_64.apk ../../static 18090
+          script: node tools/android/emulator-test.mjs apks/test-debug-x86_64.apk 18090 apks/VELOCITY_*_android_x86_64.apk
       - name: Contact sheet of the screenshots (in the log, for review without a download)
         if: always()
-        working-directory: apps/desktop/android-results
+        working-directory: android-results
         run: |
           sudo apt-get install -y imagemagick > /dev/null
           montage *.png -resize 300x -tile 7x -geometry +4+4 -background '#444' -label '%f' -quality 60 sheet.jpg
@@ -134,4 +127,4 @@ jobs:
         if: always()
         with:
           name: android-results-api${{ matrix.api }}
-          path: apps/desktop/android-results
+          path: android-results

@@ -1,14 +1,13 @@
 // Drives the real app on an Android emulator or device (debug build: its page
-// can be inspected). Run from apps/desktop, see .github/workflows/android.yml.
-//   node ../../tools/android/emulator-test.mjs <app.apk> <static folder> <bench server port>
+// can be inspected through Chrome's debugging protocol). Needs adb, ffprobe and
+// Node 22, see .github/workflows/android.yml.
+//   node tools/android/emulator-test.mjs <debug.apk> <bench server port> [release.apk]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
-const { _android } = createRequire(path.join(process.cwd(), "package.json"))("@playwright/test");
 
-const [apk, staticDir, port] = process.argv.slice(2);
+const [apk, port, releaseApk] = process.argv.slice(2);
 const PKG = "com.velocity.downloader";
 const DIR = "/storage/emulated/0/Download/VELOCITY";
 const SRV = `http://10.0.2.2:${port}`; // the computer that runs the emulator
@@ -40,6 +39,10 @@ const until = async (what, f, ms = 60_000) => {
 
 const results = [];
 let failed = 0;
+setTimeout(() => {
+  console.log(`stopped after 22 minutes\n${results.join("\n")}`);
+  process.exit(1);
+}, 22 * 60_000).unref();
 async function step(name, f, { informative = false } = {}) {
   const t = Date.now();
   try {
@@ -64,18 +67,66 @@ async function step(name, f, { informative = false } = {}) {
   console.log(results.at(-1));
 }
 
-const [device] = await _android.devices();
-let page;
-async function attach() {
-  // a new page object each time: the app may have been restarted
-  const view = await device.webView({ pkg: PKG }, { timeout: 60_000 });
-  page = await view.page();
-  await page.waitForSelector("h1", { timeout: 60_000 });
+// ---- the app's page
+let ws;
+let nextId = 1;
+const limit = (ms, what, p) => {
+  let t;
+  return Promise.race([p, new Promise((_, no) => (t = setTimeout(() => no(new Error(`no answer in ${ms / 1000} s: ${what}`)), ms)))]).finally(() => clearTimeout(t));
+};
+function evaluate(expression, ms = 100_000) {
+  const id = nextId++;
+  const socket = ws;
+  const answer = new Promise((yes, no) => {
+    const on = (m) => {
+      const d = JSON.parse(m.data);
+      if (d.id !== id) return;
+      socket.removeEventListener("message", on);
+      const bad = d.error?.message ?? d.result.exceptionDetails?.exception?.description;
+      if (bad) no(new Error(bad));
+      else yes(d.result.result.value);
+    };
+    socket.addEventListener("message", on);
+    socket.addEventListener("close", () => no(new Error("page closed")), { once: true });
+    socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
+  });
+  return limit(ms, expression.slice(0, 80), answer);
 }
+/** Connect to the page; again after each restart of the app. */
+async function attach() {
+  ws?.close();
+  await until("the app's page", async () => {
+    const id = pid();
+    if (!id) return false;
+    adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${id}`);
+    const list = await (await fetch("http://127.0.0.1:9333/json", { signal: AbortSignal.timeout(5000) })).json();
+    const target = list.find((t) => t.type === "page" && t.url.includes("tauri.localhost"));
+    if (!target) return false;
+    const s = new WebSocket(target.webSocketDebuggerUrl);
+    await limit(5000, "connection", new Promise((yes, no) => ((s.onopen = yes), (s.onerror = () => no(new Error("connection refused"))))));
+    ws = s;
+    return (await evaluate("document.querySelector('h1')?.textContent ?? ''", 5000)) !== "";
+  });
+}
+const heading = () => evaluate("document.querySelector('h1').textContent", 5000);
+/** Click the visible button (or radio) with this exact name. */
+const click = (name, within = "body") =>
+  until(`button "${name}"`, () =>
+    evaluate(`(() => {
+      const b = [...document.querySelectorAll(${JSON.stringify(within)} + " button")].find((b) => b.offsetParent && !b.disabled && (b.getAttribute("aria-label") ?? b.innerText).replace(/\\d+$/, "").replace(/^\\d+/, "").trim() === ${JSON.stringify(name)});
+      b?.click();
+      return Boolean(b);
+    })()`, 5000), 15_000);
+const tab = (name) => click(name, "nav[aria-label=Tabs]");
+const fill = (label, text) =>
+  evaluate(`(() => {
+    const i = document.querySelector('input[aria-label=' + ${JSON.stringify(JSON.stringify(label))} + ']');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(text)});
+    i.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`, 5000);
 async function call(cmd, args = {}) {
-  const r = await page.evaluate(
-    ([cmd, args]) => window.__TAURI_INTERNALS__.invoke("velocity", { cmd, args }).then((ok) => ({ ok }), (e) => ({ error: `${e.code}: ${e.message ?? e}` })),
-    [cmd, args],
+  const r = await evaluate(
+    `window.__TAURI_INTERNALS__.invoke("velocity", ${JSON.stringify({ cmd, args })}).then((ok) => ({ ok }), (e) => ({ error: e.code + ": " + (e.message ?? e) }))`,
   );
   if (r.error) throw new Error(`${cmd}: ${r.error}`);
   return r.ok;
@@ -137,9 +188,9 @@ await step("local addresses are refused by default", async () => {
 await call("save_settings", { settings: { ...(await call("get_settings")), allowPrivateNetwork: true } });
 
 await step("file download typed into the app, over several connections, is intact", async () => {
-  await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: "Downloads" }).click();
-  await page.getByLabel("URL", { exact: true }).fill(`${SRV}/file/30000000?seed=5&pool=a&pool_rate=6000000`);
-  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await tab("Downloads");
+  await fill("URL", `${SRV}/file/30000000?seed=5&pool=a&pool_rate=6000000`);
+  await click("Download");
   await sleep(2500);
   const live = (await find((d) => d.url.includes("seed=5")))?.live;
   shot("downloading");
@@ -273,11 +324,11 @@ await step("link shared by another app, VELOCITY closed", async () => {
 });
 
 await step("back returns to the last screen, then leaves the app running", async () => {
-  await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: "History" }).click();
+  await tab("History");
   await sleep(700);
   shot("history");
   sh("input keyevent KEYCODE_BACK");
-  await until("previous screen", async () => (await page.locator("h1").textContent()) !== "History", 5000);
+  await until("previous screen", async () => (await heading()) !== "History", 5000);
   for (let i = 0; i < 8 && sh("dumpsys activity activities").match(/(?:topResumedActivity|mResumedActivity)[^\n]*/)?.[0].includes(PKG); i++) {
     sh("input keyevent KEYCODE_BACK");
     await sleep(1200);
@@ -288,13 +339,12 @@ await step("back returns to the last screen, then leaves the app running", async
 });
 
 await step("other screens", async () => {
-  const tabs = page.getByRole("navigation", { name: "Tabs" });
-  await tabs.getByRole("button", { name: "Downloads" }).click();
+  await tab("Downloads");
   await sleep(600);
   shot("downloads");
   for (const s of ["Settings", "Diagnostics"]) {
-    await tabs.getByRole("button", { name: "More" }).click();
-    await tabs.getByRole("button", { name: s }).click();
+    await tab("More");
+    await tab(s);
     await sleep(1500);
     shot(s.toLowerCase());
   }
@@ -302,14 +352,14 @@ await step("other screens", async () => {
 
 await step("real website: Wikimedia Commons video", async () => {
   const url = "https://commons.wikimedia.org/wiki/File:What_is_Creative_Commons%3F.webm";
-  await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: "Video" }).click();
-  await page.getByLabel("Video URL").fill(url);
-  await page.getByRole("button", { name: "Inspect" }).click();
-  await page.getByTestId("media-title").waitFor({ timeout: 90_000 });
+  await tab("Video");
+  await fill("Video URL", url);
+  await click("Inspect");
+  await until("video details", () => evaluate("Boolean(document.querySelector('[data-testid=media-title]'))"), 90_000);
   await sleep(1500);
   shot("video");
-  await page.getByRole("radio", { name: "480p" }).click();
-  await page.getByTestId("media-download").click();
+  await click("480p");
+  await evaluate("document.querySelector('[data-testid=media-download]').click()");
   const d = await done((d) => d.url === url, 240_000);
   const p = streams(pull(d.finalPath));
   return `${path.basename(d.finalPath)}, ${(p.format.size / 1e6).toFixed(1)} MB, ${p.format.duration} s`;
@@ -332,8 +382,28 @@ await step("no crash in the system log", async () => {
 try {
   fs.writeFileSync(path.join(OUT, "velocity.log"), (await call("recent_logs", { lines: 400 })).lines.join("\n"));
 } catch {}
+// The release build is what people install. Its page cannot be inspected, so
+// this goes through the front door: share a link, look at the saved file.
+if (releaseApk)
+  await step("release build: installs, starts, unpacks its tools and saves a shared link over HTTPS", async () => {
+    adb("uninstall", PKG);
+    sh(`rm -rf ${DIR}`);
+    adb("install", releaseApk);
+    if (sdk >= 33) sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
+    adb("logcat", "-c");
+    share("https://github.com/Tahainfo/velocity/releases/download/v0.2.1/SHA256SUMS.txt");
+    const file = `${DIR}/SHA256SUMS.txt`;
+    await until("the file", () => sh(`cat ${file} 2>/dev/null || true`).includes("VELOCITY_0.2.1_x64-setup.exe"), 60_000);
+    adb("root");
+    adb("wait-for-device");
+    const log = await until("tools ready", () => sh(`cat $(find /data/data/${PKG} -name velocity.log)`).match(/tools ready.*|could not be prepared.*/)?.[0], 60_000);
+    if (!log.startsWith("tools ready")) throw new Error(log);
+    if (/FATAL EXCEPTION|Fatal signal/.test(adb("logcat", "-d"))) throw new Error("crash in the log");
+    shot("release");
+    return log;
+  });
+
 for (const f of fs.readdirSync(OUT)) if (f.startsWith("pulled")) fs.rmSync(path.join(OUT, f));
 fs.writeFileSync(path.join(OUT, "results.txt"), results.join("\n") + "\n");
 console.log(`\n${results.join("\n")}\n\n${failed ? `${failed} FAILED` : "all required checks passed"}`);
-await device.close();
 process.exit(failed ? 1 : 0);
