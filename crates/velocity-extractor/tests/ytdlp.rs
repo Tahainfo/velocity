@@ -166,7 +166,7 @@ async fn titles_in_any_language_are_downloaded() {
     )
     .await
     .unwrap();
-    let title = "Vidéo élève عربي 测试";
+    let title = "Vidéo élève عربي 测试？";
     std::fs::write(
         root.path().join("page.html"),
         format!("<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title></head><body><video src=\"clip.mp4\"></video></body></html>"),
@@ -174,7 +174,8 @@ async fn titles_in_any_language_are_downloaded() {
     .unwrap();
     let url = srv.url("/static/page.html");
     let info = y.probe(&url, Duration::from_secs(60)).await.unwrap();
-    assert_eq!(info.title, title);
+    // yt-dlp may number the videos of a page: "title (1)"
+    assert!(info.title.starts_with(title), "{}", info.title);
     let out = tempfile::tempdir().unwrap();
     let (tx, _rx) = mpsc::channel(256);
     let (_c, cancel) = watch::channel(false);
