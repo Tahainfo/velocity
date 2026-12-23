@@ -721,7 +721,9 @@ impl YtDlp {
                 "--progress-template",
                 &format!("download:{PROGRESS_PREFIX}%(progress)j"),
             ])
-            .args(["--print", &format!("after_move:{PATH_PREFIX}%(filepath)s")])
+            // As JSON (`j`), because it is plain ASCII: a Windows pipe drops
+            // the characters its code page lacks, and the file is then lost.
+            .args(["--print", &format!("after_move:{PATH_PREFIX}%(filepath)j")])
             .args(["-f", &req.selector])
             .args(["-N", &req.concurrent_fragments.clamp(1, 16).to_string()])
             .arg("-P")
@@ -742,9 +744,10 @@ impl YtDlp {
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
         let err_task = tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
+            let mut lines = BufReader::new(stderr).split(b'\n');
             let mut buf = String::new();
-            while let Ok(Some(l)) = lines.next_line().await {
+            while let Ok(Some(l)) = lines.next_segment().await {
+                let l = String::from_utf8_lossy(&l);
                 if buf.len() < 64 * 1024 {
                     buf.push_str(&l);
                     buf.push('\n');
@@ -752,26 +755,28 @@ impl YtDlp {
             }
             buf
         });
-        let mut lines = BufReader::new(stdout).lines();
+        // not `lines()`: it stops at the first byte that is not UTF-8
+        let mut lines = BufReader::new(stdout).split(b'\n');
         let mut final_path: Option<PathBuf> = None;
         let deadline = req.timeout.map(|t| tokio::time::Instant::now() + t);
         loop {
             let next = async {
                 match deadline {
-                    Some(d) => tokio::time::timeout_at(d, lines.next_line())
+                    Some(d) => tokio::time::timeout_at(d, lines.next_segment())
                         .await
                         .map_err(|_| ()),
-                    None => Ok(lines.next_line().await),
+                    None => Ok(lines.next_segment().await),
                 }
             };
             tokio::select! {
                 l = next => match l {
                     Err(()) => { let _ = child.kill().await; return Err(ExtractError::Timeout); }
                     Ok(Ok(Some(line))) => {
+                        let line = String::from_utf8_lossy(&line);
                         if let Some(p) = parse_progress_line(&line) {
                             let _ = progress.try_send(p);
                         } else if let Some(p) = line.trim().strip_prefix(PATH_PREFIX) {
-                            final_path = Some(PathBuf::from(p));
+                            final_path = serde_json::from_str::<String>(p).ok().map(PathBuf::from);
                         } else if line.contains("[Merger]") || line.contains("[ExtractAudio]") || line.contains("[FixupM3u8]") {
                             let _ = progress.try_send(MediaProgress { status: "processing".into(), phase: "merge".into(), ..Default::default() });
                         }

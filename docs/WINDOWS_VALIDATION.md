@@ -120,3 +120,12 @@ hand in the app:
   the app's own result and their size.
 * Found: the average speed shown for finished videos was far too high, and rows
   of a playlist could be out of order. Both fixed after 0.2.0.
+
+### Known defect in the 0.2.0 installer (fixed on main)
+
+On Windows, a video whose file name contains a character outside the system
+code page (Arabic or Chinese letters on a Western system, or the `？` that
+yt-dlp writes in place of `?`) is downloaded, but VELOCITY then reports it as
+failed because it cannot find the file. Reproduced on a GitHub Windows runner.
+The path is now passed as ASCII JSON; the test
+`titles_in_any_language_are_downloaded` covers it and passes on Windows.
