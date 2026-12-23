@@ -19,7 +19,7 @@ export function Downloads() {
   const [filter, setFilter] = useState<Filter>("all");
 
   const list = useMemo(() => {
-    const all = Object.values(byId).sort((a, b) => b.createdAtMs - a.createdAtMs);
+    const all = Object.values(byId).sort((a, b) => b.createdAtMs - a.createdAtMs || b.queuePosition - a.queuePosition);
     return all.filter((d) => {
       switch (filter) {
         case "all":

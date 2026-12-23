@@ -360,3 +360,42 @@ async fn playlist_is_listed_queued_in_a_folder_and_pages_are_explained() {
             .is_err());
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn media_average_speed_covers_the_whole_download() {
+    if velocity_extractor::discover_binary("yt-dlp", None, "VELOCITY_YTDLP", None).is_none() {
+        eprintln!("SKIP: no yt-dlp");
+        return;
+    }
+    let srv = velocity_bench_server::spawn("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let dl = tempfile::tempdir().unwrap();
+    let core = AppCore::new(
+        data.path().to_path_buf(),
+        None,
+        None,
+        Arc::new(Collect::default()),
+    )
+    .unwrap();
+    core.start_background();
+    let mut s = core.dispatch("get_settings", Value::Null).await.unwrap();
+    s["allowPrivateNetwork"] = json!(true);
+    s["downloadDir"] = json!(dl.path().display().to_string());
+    core.dispatch("save_settings", json!({ "settings": s }))
+        .await
+        .unwrap();
+    // 2 MB at 400 kB/s: 5 s, longer than the 3 s between progress saves, which
+    // used to reset the clock and report many times the real speed.
+    let d = core
+        .dispatch(
+            "add_media_download",
+            json!({"url": srv.url("/file/2000000?rate=400000&seed=3&pool=avg"), "preset": "best"}),
+        )
+        .await
+        .unwrap();
+    let done = wait_state(&core, d["id"].as_str().unwrap(), "completed", 60).await;
+    let avg = done["avgBps"].as_f64().unwrap();
+    assert!((50_000.0..500_000.0).contains(&avg), "average {avg} B/s");
+}

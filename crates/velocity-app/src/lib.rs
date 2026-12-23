@@ -145,6 +145,7 @@ struct Running {
     kind: Kind,
     stop: Option<UserStop>,
     label: String,
+    started: Instant,
 }
 
 /// (title, thumbnail) for media downloads.
@@ -812,6 +813,7 @@ impl AppCore {
                     decisions: handle.decisions.clone(),
                 },
                 stop: None,
+                started: Instant::now(),
                 label,
             },
         );
@@ -953,6 +955,7 @@ impl AppCore {
                     progress: progress.clone(),
                 },
                 stop: None,
+                started: Instant::now(),
                 label: title.unwrap_or_else(|| redact_url(&rec.url)),
             },
         );
@@ -995,6 +998,10 @@ impl AppCore {
     fn finish_media(self: &Arc<Self>, id: &str, result: Result<PathBuf, ExtractError>) {
         let run = self.running.lock().unwrap().remove(id);
         let stop = run.as_ref().and_then(|r| r.stop);
+        let secs = run
+            .as_ref()
+            .map_or(0.0, |r| r.started.elapsed().as_secs_f64())
+            .max(0.001);
         let label = run.map(|r| r.label).unwrap_or_default();
         let mut removed = false;
         {
@@ -1002,18 +1009,13 @@ impl AppCore {
             match result {
                 Ok(path) => {
                     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                    let elapsed = store
-                        .get(id)
-                        .map(|r| now_ms().saturating_sub(r.updated_at_ms))
-                        .unwrap_or(1)
-                        .max(1);
                     let _ = store.set_resolved(id, &path.display().to_string(), Some(size));
                     match store.mark_completed(
                         id,
                         &path.display().to_string(),
                         size,
                         None,
-                        size as f64 / (elapsed as f64 / 1000.0),
+                        size as f64 / secs,
                     ) {
                         Ok(()) => {
                             drop(store);
