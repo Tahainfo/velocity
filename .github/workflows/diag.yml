@@ -1,0 +1,30 @@
+name: diag
+on: { push: { branches: ["diag/**"] } }
+jobs:
+  win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - shell: bash
+        run: |
+          python -m pip install --upgrade yt-dlp
+          choco install ffmpeg -y --no-progress > /dev/null
+      - shell: pwsh
+        run: |
+          cargo build -q -p velocity-bench-server
+          $s = Start-Process ./target/debug/velocity-bench-server.exe -ArgumentList '--addr','127.0.0.1:18090' -PassThru
+          Start-Sleep 2
+          Invoke-WebRequest https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile yt.exe
+          foreach ($exe in 'yt-dlp','./yt.exe') {
+            Write-Host "== $exe"
+            & $exe --ignore-config --no-playlist -f 'bv*+ba/b' -P "$PWD/o" -o '%(title).150B [%(id)s].%(ext)s' --windows-filenames --no-part --print 'after_move:PATH %(filepath)s' --progress -- 'http://127.0.0.1:18090/file/2000000?seed=3' 2>&1 | Select-Object -Last 4
+            Get-ChildItem o | Select-Object Name, Length | Format-Table
+            Remove-Item -Recurse -Force o -ErrorAction SilentlyContinue
+          }
+          Stop-Process $s
+      - run: cargo test -p velocity-extractor --test ytdlp titles
+        continue-on-error: true
+      - run: cargo test -p velocity-app --test app media_average
+        continue-on-error: true

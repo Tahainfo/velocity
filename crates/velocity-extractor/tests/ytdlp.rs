@@ -143,3 +143,58 @@ async fn inspects_playlists_and_single_videos() {
         assert!(!i.formats.is_empty(), "{url}");
     }
 }
+
+/// The final path travels from yt-dlp through a pipe. On Windows that pipe is
+/// not UTF-8 by default, which lost every title outside the local code page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn titles_in_any_language_are_downloaded() {
+    let Ok(y) = YtDlp::discover(None, None, NetworkPolicy::permissive_local()) else {
+        eprintln!("SKIP: no yt-dlp");
+        return;
+    };
+    let Ok(ff) = Ffmpeg::discover(None) else {
+        eprintln!("SKIP: no ffmpeg");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    ff.generate_test_clip(&root.path().join("clip.mp4"), 2, true, true)
+        .await
+        .unwrap();
+    let srv = velocity_bench_server::spawn_with_root(
+        "127.0.0.1:0".parse().unwrap(),
+        Some(root.path().to_path_buf()),
+    )
+    .await
+    .unwrap();
+    let title = "Vidéo élève عربي 测试";
+    std::fs::write(
+        root.path().join("page.html"),
+        format!("<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title></head><body><video src=\"clip.mp4\"></video></body></html>"),
+    )
+    .unwrap();
+    let url = srv.url("/static/page.html");
+    let info = y.probe(&url, Duration::from_secs(60)).await.unwrap();
+    assert_eq!(info.title, title);
+    let out = tempfile::tempdir().unwrap();
+    let (tx, _rx) = mpsc::channel(256);
+    let (_c, cancel) = watch::channel(false);
+    let path = y
+        .download(
+            &MediaDownloadRequest {
+                url,
+                selector: QualityPreset::Best.selector(),
+                out_dir: out.path().join("dossier été"),
+                audio_only_extract: false,
+                concurrent_fragments: 2,
+                embed_subtitles: false,
+                timeout: Some(Duration::from_secs(60)),
+            },
+            tx,
+            cancel,
+        )
+        .await
+        .unwrap();
+    assert!(path.is_file());
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name.starts_with(title), "{name}");
+}
