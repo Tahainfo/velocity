@@ -22,8 +22,8 @@ object Tools {
     if (!marker.exists() || marker.readText() != stamp) {
       dir.deleteRecursively()
       dir.mkdirs()
-      File(native, "libvpython.zip.so").inputStream().use { unzip(it, File(dir, "python")) }
-      File(native, "libvffmpeg.zip.so").inputStream().use { unzip(it, File(dir, "ffmpeg")) }
+      File(native, "libvpython.zip.so").inputStream().use { unzip(it, File(dir, "python-files")) }
+      File(native, "libvffmpeg.zip.so").inputStream().use { unzip(it, File(dir, "ffmpeg-files")) }
       context.assets.open("ytdlp.zip").use { unzip(it, File(dir, "ytdlp")) }
       File(dir, "yt-dlp").writeText(
         "import os, sys\n" +
@@ -45,9 +45,9 @@ object Tools {
       link.delete()
       Os.symlink(File(native, lib).path, link.path)
     }
-    val python = File(dir, "python/usr")
+    val python = File(dir, "python-files/usr")
     return mapOf(
-      "LD_LIBRARY_PATH" to "$python/lib:$dir/ffmpeg/usr/lib",
+      "LD_LIBRARY_PATH" to "$python/lib:$dir/ffmpeg-files/usr/lib",
       "PYTHONHOME" to python.path,
       "SSL_CERT_FILE" to "$python/etc/tls/cert.pem",
       "HOME" to dir.path,

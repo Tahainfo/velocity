@@ -105,8 +105,15 @@ async fn follow_queue(app: AppHandle, core: Arc<AppCore>) {
             format!("{active} downloading{waiting} · {speed:.1} MB/s")
         });
         if now != shown {
-            call(&app, "service", json!({ "active": now.is_some(), "text": now.clone().unwrap_or_default() }));
-            shown = now;
+            let args = json!({ "active": now.is_some(), "text": now.clone().unwrap_or_default() });
+            match app.state::<Native>().0.run_mobile_plugin_async::<Value>("service", args).await {
+                Ok(_) => shown = now,
+                // Refused while the app is in the background: tried again until it is allowed.
+                Err(e) => {
+                    tracing::warn!(error = %e, "foreground service");
+                    tokio::time::sleep(Duration::from_secs(4)).await;
+                }
+            }
         }
     }
 }

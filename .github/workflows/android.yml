@@ -123,6 +123,13 @@ jobs:
           disable-animations: true
           working-directory: apps/desktop
           script: node ../../tools/android/emulator-test.mjs ../../apks/test-debug-x86_64.apk ../../static 18090
+      - name: Contact sheet of the screenshots (in the log, for review without a download)
+        if: always()
+        working-directory: apps/desktop/android-results
+        run: |
+          sudo apt-get install -y imagemagick > /dev/null
+          montage *.png -resize 300x -tile 7x -geometry +4+4 -background '#444' -label '%f' -quality 60 sheet.jpg
+          echo "SHEET-BEGIN"; base64 -w 200 sheet.jpg; echo "SHEET-END"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

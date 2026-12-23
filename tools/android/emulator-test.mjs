@@ -47,10 +47,19 @@ async function step(name, f, { informative = false } = {}) {
     results.push(`PASS  ${name}  ${note}  [${((Date.now() - t) / 1000).toFixed(1)} s]`);
   } catch (e) {
     if (!informative) failed++;
+    console.log(e.stack?.slice(0, 1500));
     results.push(`${informative ? "INFO" : "FAIL"}  ${name}: ${e.message.slice(0, 600)}`);
     try {
       shot("problem");
-    } catch {}
+      // a failed step must not break the following ones
+      wake();
+      launch();
+      await attach();
+      for (const d of await call("list_downloads")) if (!["completed", "failed", "cancelled"].includes(d.state)) await call("cancel", { id: d.id });
+      console.log((await call("recent_logs", { lines: 25 })).lines.join("\n"));
+    } catch (e2) {
+      console.log("recovery:", e2.message);
+    }
   }
   console.log(results.at(-1));
 }
@@ -63,7 +72,18 @@ async function attach() {
   page = await view.page();
   await page.waitForSelector("h1", { timeout: 60_000 });
 }
-const call = (cmd, args = {}) => page.evaluate(([cmd, args]) => window.__TAURI_INTERNALS__.invoke("velocity", { cmd, args }), [cmd, args]);
+async function call(cmd, args = {}) {
+  const r = await page.evaluate(
+    ([cmd, args]) => window.__TAURI_INTERNALS__.invoke("velocity", { cmd, args }).then((ok) => ({ ok }), (e) => ({ error: `${e.code}: ${e.message ?? e}` })),
+    [cmd, args],
+  );
+  if (r.error) throw new Error(`${cmd}: ${r.error}`);
+  return r.ok;
+}
+const wake = () => {
+  sh("input keyevent KEYCODE_WAKEUP");
+  sh("wm dismiss-keyguard");
+};
 const find = async (test) => (await call("list_downloads")).find(test);
 const done = (test, ms) =>
   until(
@@ -88,7 +108,7 @@ const service = () => /isForeground=true/.test(sh(`dumpsys activity services ${P
 
 const sdk = Number(sh("getprop ro.build.version.sdk"));
 console.log(`Android ${sh("getprop ro.build.version.release").trim()} (API ${sdk}), ${sh("getprop ro.product.cpu.abi").trim()}`);
-adb("install", "-r", ...(sdk >= 30 ? [] : []), apk);
+adb("install", "-r", apk);
 if (sdk <= 29) for (const p of ["WRITE", "READ"]) sh(`pm grant ${PKG} android.permission.${p}_EXTERNAL_STORAGE`);
 if (sdk >= 33) sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
 adb("logcat", "-c");
@@ -112,7 +132,7 @@ await step("bundled yt-dlp and FFmpeg run", async () => {
 await step("local addresses are refused by default", async () => {
   const e = await call("inspect_url", { url: `${SRV}/file/10` }).then(() => null, (e) => e);
   if (!e) throw new Error("not refused");
-  return JSON.stringify(e).slice(0, 80);
+  return e.message;
 });
 await call("save_settings", { settings: { ...(await call("get_settings")), allowPrivateNetwork: true } });
 
@@ -131,7 +151,7 @@ await step("file download typed into the app, over several connections, is intac
 });
 
 await step("download goes on in the background", async () => {
-  await call("add_download", { url: `${SRV}/file/60000000?seed=6&pool=b&pool_rate=1500000` });
+  await call("add_download", { url: `${SRV}/file/60000000?seed=6&pool=b&pool_rate=800000` });
   await until("service", service, 10_000);
   sh("input keyevent KEYCODE_HOME");
   sh("cmd statusbar expand-notifications");
@@ -141,16 +161,16 @@ await step("download goes on in the background", async () => {
   sh("input keyevent KEYCODE_SLEEP");
   await sleep(45_000);
   if (!service()) throw new Error("service stopped too early");
-  const size = Number(sh(`ls -ln ${DIR} | awk '{s+=$5} END {print s}'`));
-  sh("input keyevent KEYCODE_WAKEUP");
-  sh("wm dismiss-keyguard");
+  wake();
   launch();
   await attach();
+  const mid = await find((d) => d.url.includes("seed=6"));
+  if (mid.downloadedBytes < 25e6) throw new Error(`only ${mid.downloadedBytes} bytes after 47 s`);
   const d = await done((d) => d.url.includes("seed=6"));
   const want = sha(Buffer.from(await (await fetch(`${HOST}/file/60000000?seed=6`)).arrayBuffer()));
   if (sha(fs.readFileSync(pull(d.finalPath))) !== want) throw new Error("content differs");
   await until("service to stop", () => !service(), 10_000);
-  return `60 MB with the screen off, sha256 equal; service stopped afterwards (${size})`;
+  return `60 MB with the screen off, sha256 equal; service stopped afterwards; ${mid.downloadedBytes} bytes on waking`;
 });
 
 await step("download survives swiping the app away; the app opens again", async () => {
@@ -304,6 +324,7 @@ await step("real website: YouTube", async () => {
 await step("no crash in the system log", async () => {
   const log = adb("logcat", "-d");
   fs.writeFileSync(path.join(OUT, "logcat.txt"), log);
+  console.log(log.split("\n").filter((l) => /VelocityPlugin|DownloadService|ForegroundService|velocity.*(denied|Exception)/.test(l)).slice(-25).join("\n"));
   const bad = log.split("\n").filter((l) => /FATAL EXCEPTION|Fatal signal|ANR in com\.velocity/.test(l));
   if (bad.length) throw new Error(bad.slice(0, 5).join(" | "));
 });
@@ -311,7 +332,7 @@ await step("no crash in the system log", async () => {
 try {
   fs.writeFileSync(path.join(OUT, "velocity.log"), (await call("recent_logs", { lines: 400 })).lines.join("\n"));
 } catch {}
-fs.rmSync(path.join(OUT, "pulled.bin"), { force: true });
+for (const f of fs.readdirSync(OUT)) if (f.startsWith("pulled")) fs.rmSync(path.join(OUT, f));
 fs.writeFileSync(path.join(OUT, "results.txt"), results.join("\n") + "\n");
 console.log(`\n${results.join("\n")}\n\n${failed ? `${failed} FAILED` : "all required checks passed"}`);
 await device.close();
