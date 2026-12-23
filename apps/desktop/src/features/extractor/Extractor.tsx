@@ -3,20 +3,13 @@ import { AudioLines, Clapperboard, Download, Loader2, Search, ShieldAlert } from
 import { PageHeader } from "@/app/App";
 import { Button, Empty, Input, Panel, SectionTitle } from "@/components/ui/primitives";
 import { bytes, cn, duration, looksLikeUrl } from "@/lib/format";
-import type { MediaFormat, MediaInfo, QualityPreset } from "@/lib/schemas";
+import type { MediaFormat, MediaInfo, PlaylistInfo, QualityPreset } from "@/lib/schemas";
 import { api } from "@/services/api";
 import { useDownloads } from "@/stores/downloads";
 import { errorText, useUi } from "@/stores/ui";
-
-const PRESET_LABEL: Record<QualityPreset, string> = {
-  best: "Best available",
-  p2160: "2160p",
-  p1440: "1440p",
-  p1080: "1080p",
-  p720: "720p",
-  p480: "480p",
-  audio_only: "Audio only",
-};
+import { canRetry, errorHelp, isVideoInPlaylist, mayBeFile } from "./errors";
+import { PlaylistPanel } from "./PlaylistPanel";
+import { PRESET_LABEL } from "./presets";
 
 type Choice = { kind: "preset"; preset: QualityPreset } | { kind: "format"; format: MediaFormat };
 
@@ -30,18 +23,24 @@ export function Extractor() {
   const [url, setUrl] = useState(extractorUrl);
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<MediaInfo | null>(null);
+  const [playlist, setPlaylist] = useState<PlaylistInfo | null>(null);
+  /** the link the results on screen belong to; the field may change afterwards */
+  const [inspected, setInspected] = useState("");
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
   const [choice, setChoice] = useState<Choice>({ kind: "preset", preset: "best" });
   const [adding, setAdding] = useState(false);
 
-  async function inspect(u = url) {
+  async function inspect(u = url, whole = false) {
     if (!looksLikeUrl(u)) return;
     setBusy(true);
     setError(null);
     setInfo(null);
+    setPlaylist(null);
+    setInspected(u.trim());
     try {
-      const i = await api.mediaProbe(u.trim());
-      setInfo(i);
+      const p = await api.mediaProbe(u.trim(), whole);
+      if (p.kind === "playlist") setPlaylist(p);
+      else setInfo(p);
       setChoice({ kind: "preset", preset: "best" });
     } catch (e) {
       const err = e as { code?: string; message?: string };
@@ -71,7 +70,7 @@ export function Extractor() {
     if (!info) return;
     setAdding(true);
     try {
-      const d = await api.addMedia(url.trim(), info, choice.kind === "preset" ? { preset: choice.preset } : { format: choice.format });
+      const d = await api.addMedia(inspected, info, choice.kind === "preset" ? { preset: choice.preset } : { format: choice.format });
       useDownloads.getState().addNew(d);
       toast({ kind: "success", title: "Video queued", body: info.title });
       go("downloads");
@@ -82,9 +81,27 @@ export function Extractor() {
     }
   }
 
+  async function saveAsFile() {
+    try {
+      const d = await api.addDownload(inspected);
+      useDownloads.getState().addNew(d);
+      toast({ kind: "info", title: "Added to queue", body: d.url });
+      go("downloads");
+    } catch (e) {
+      toast({ kind: "error", title: "Could not add download", body: errorText(e) });
+    }
+  }
+
+  function open(u: string) {
+    setUrl(u);
+    void inspect(u);
+  }
+
+  const help = error && errorHelp(error.code);
+
   return (
     <>
-      <PageHeader title="Video extractor" sub="Inspect a page, pick a real available format, download. Powered by yt-dlp + FFmpeg." />
+      <PageHeader title="Video extractor" sub="Paste a video or playlist link, choose the quality, download. Powered by yt-dlp + FFmpeg." />
       <Panel className="p-4 mb-5">
         <form
           className="flex gap-2"
@@ -93,41 +110,55 @@ export function Extractor() {
             void inspect();
           }}
         >
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… video page or .m3u8 playlist" className="h-11" aria-label="Video URL" spellCheck={false} />
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… video, playlist, channel or .m3u8" className="h-11" aria-label="Video URL" spellCheck={false} />
           <Button type="submit" variant="primary" className="h-11" disabled={!looksLikeUrl(url) || busy}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />} Inspect
           </Button>
         </form>
       </Panel>
 
-      {error && (
-        <Panel className="p-5 mb-5 border-bad-500/30" role="alert">
+      {error && help && (
+        <Panel className="p-5 mb-5 border-bad-500/30" role="alert" data-testid="media-error">
           <div className="flex gap-3">
             <ShieldAlert className="text-bad-500 shrink-0" size={20} />
             <div>
-              <p className="font-medium">
-                {error.code === "ytdlp_missing"
-                  ? "yt-dlp is not installed"
-                  : error.code === "drm"
-                    ? "DRM-protected content"
-                    : error.code === "auth_required"
-                      ? "Sign-in required"
-                      : error.code === "unsupported"
-                        ? "Unsupported page"
-                        : "Inspection failed"}
-              </p>
-              <p className="text-sm text-ink-300 mt-1 selectable">{error.message}</p>
-              {error.code === "ytdlp_missing" && (
-                <Button size="sm" className="mt-3" onClick={() => go("settings")}>
-                  Set yt-dlp path
-                </Button>
-              )}
+              <p className="font-medium">{help.title}</p>
+              <p className="text-sm text-ink-200 mt-1 selectable first-letter:uppercase">{error.message}</p>
+              {help.hint && <p className="text-sm text-ink-300 mt-1">{help.hint}</p>}
+              <div className="flex gap-2 mt-3 empty:hidden">
+                {error.code === "ytdlp_missing" && (
+                  <Button size="sm" onClick={() => go("settings")}>
+                    Set yt-dlp path
+                  </Button>
+                )}
+                {canRetry(error.code) && (
+                  <Button size="sm" onClick={() => void inspect(inspected)}>
+                    Try again
+                  </Button>
+                )}
+                {mayBeFile(error.code) && (
+                  <Button size="sm" onClick={() => void saveAsFile()}>
+                    Save the link as a file
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         </Panel>
       )}
 
-      {!info && !error && !busy && <Empty icon={<Clapperboard size={20} />} title="Paste a video link" body="Only formats the site actually offers are shown. DRM-protected content is never downloaded." />}
+      {playlist && <PlaylistPanel key={inspected} list={playlist} onOpen={open} />}
+
+      {info && isVideoInPlaylist(inspected) && (
+        <Panel className="px-5 py-3 mb-5 flex items-center justify-between gap-4 text-sm">
+          <span>This video is part of a playlist.</span>
+          <Button size="sm" onClick={() => void inspect(inspected, true)}>
+            Show the whole playlist
+          </Button>
+        </Panel>
+      )}
+
+      {!info && !playlist && !error && !busy && <Empty icon={<Clapperboard size={20} />} title="Paste a video link" body="Only formats the site actually offers are shown. DRM-protected content is never downloaded." />}
       {busy && (
         <Panel className="p-10 grid place-items-center text-ink-300 text-sm">
           <Loader2 className="animate-spin mb-3" /> Asking the extractor…

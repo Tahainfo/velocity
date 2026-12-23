@@ -324,6 +324,7 @@ async fn serve_static(st: &ServerState, rest: &[&str]) -> Response<Body> {
                 Some("m3u8") => "application/vnd.apple.mpegurl",
                 Some("ts") => "video/mp2t",
                 Some("mp4") | Some("m4s") => "video/mp4",
+                Some("html") => "text/html; charset=utf-8",
                 Some("mpd") => "application/dash+xml",
                 _ => "application/octet-stream",
             };

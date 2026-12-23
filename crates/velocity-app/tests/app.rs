@@ -256,3 +256,107 @@ async fn restart_recovers_interrupted_downloads() {
         "resume re-downloaded {resent} of {size} bytes"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn playlist_is_listed_queued_in_a_folder_and_pages_are_explained() {
+    if velocity_extractor::discover_binary("yt-dlp", None, "VELOCITY_YTDLP", None).is_none() {
+        eprintln!("SKIP: no yt-dlp");
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let srv = velocity_bench_server::spawn_with_root(
+        "127.0.0.1:0".parse().unwrap(),
+        Some(root.path().to_path_buf()),
+    )
+    .await
+    .unwrap();
+    let item = |i: u32| {
+        format!(
+            "<item><title>Part {i}</title><link>{}</link></item>",
+            srv.url(&format!("/static/missing-{i}.mp4"))
+        )
+    };
+    std::fs::write(
+        root.path().join("feed.xml"),
+        format!("<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Show</title>{}{}</channel></rss>", item(1), item(2)),
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("plain.html"),
+        "<html><body>text</body></html>",
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("frame.html"),
+        "<html><body><iframe src=\"https://player.invalid/e/1\"></iframe></body></html>",
+    )
+    .unwrap();
+
+    let data = tempfile::tempdir().unwrap();
+    let dl = tempfile::tempdir().unwrap();
+    // no start_background(): items stay queued, so nothing is downloaded
+    let core = AppCore::new(
+        data.path().to_path_buf(),
+        None,
+        None,
+        Arc::new(Collect::default()),
+    )
+    .unwrap();
+    let mut s = core.dispatch("get_settings", Value::Null).await.unwrap();
+    s["allowPrivateNetwork"] = json!(true);
+    s["downloadDir"] = json!(dl.path().display().to_string());
+    core.dispatch("save_settings", json!({ "settings": s }))
+        .await
+        .unwrap();
+
+    let p = core
+        .dispatch("media_probe", json!({"url": srv.url("/static/feed.xml")}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (p["kind"].as_str(), p["title"].as_str()),
+        (Some("playlist"), Some("Show"))
+    );
+    let entries = p["entries"].as_array().unwrap().clone();
+    assert_eq!(entries.len(), 2);
+
+    for (page, code) in [("plain.html", "unsupported"), ("frame.html", "embedded")] {
+        let e = core
+            .dispatch(
+                "media_probe",
+                json!({"url": srv.url(&format!("/static/{page}"))}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, code, "{page}: {}", e.message);
+    }
+
+    let mut items = entries;
+    items.push(json!({"url": "file:///etc/passwd", "title": "bad"}));
+    let r = core
+        .dispatch(
+            "add_media_batch",
+            json!({"items": items, "preset": "p480", "folder": "../../My: show"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["added"], 2);
+    assert_eq!(r["failed"][0]["title"], "bad");
+    let list = core.dispatch("list_downloads", Value::Null).await.unwrap();
+    for d in list.as_array().unwrap() {
+        let dir = std::path::PathBuf::from(d["destDir"].as_str().unwrap());
+        assert_eq!(
+            dir.parent().unwrap(),
+            dl.path(),
+            "stays in the download folder"
+        );
+        assert_eq!(d["state"], "queued");
+    }
+    assert_eq!(list[0]["title"], "Part 1");
+    for bad in [json!([]), json!(["x"])] {
+        assert!(core
+            .dispatch("add_media_batch", json!({"items": bad, "preset": "best"}))
+            .await
+            .is_err());
+    }
+}

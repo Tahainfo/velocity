@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
-use velocity_extractor::{ExtractError, MediaDownloadRequest, QualityPreset, YtDlp};
+use velocity_extractor::{ExtractError, MediaDownloadRequest, Probe, QualityPreset, YtDlp};
 use velocity_media::Ffmpeg;
 use velocity_network::NetworkPolicy;
 
@@ -90,4 +90,56 @@ async fn missing_url_is_classified() {
         .await
         .unwrap_err();
     assert!(!matches!(e, ExtractError::NotInstalled), "{e:?}");
+}
+
+/// A podcast-style feed is the simplest playlist the real yt-dlp reads offline.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn inspects_playlists_and_single_videos() {
+    let Ok(y) = YtDlp::discover(None, None, NetworkPolicy::permissive_local()) else {
+        eprintln!("SKIP: no yt-dlp");
+        return;
+    };
+    let Ok(ff) = Ffmpeg::discover(None) else {
+        eprintln!("SKIP: no ffmpeg");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    ff.generate_test_clip(&root.path().join("clip.mp4"), 2, true, true)
+        .await
+        .unwrap();
+    let srv = velocity_bench_server::spawn_with_root(
+        "127.0.0.1:0".parse().unwrap(),
+        Some(root.path().to_path_buf()),
+    )
+    .await
+    .unwrap();
+    let clip = srv.url("/static/clip.mp4");
+    let feed = |n: usize| {
+        let items: String = (1..=n)
+            .map(|i| format!("<item><title>Part {i}</title><link>{clip}?n={i}</link></item>"))
+            .collect();
+        format!("<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Show</title>{items}</channel></rss>")
+    };
+    std::fs::write(root.path().join("three.xml"), feed(3)).unwrap();
+    std::fs::write(root.path().join("one.xml"), feed(1)).unwrap();
+    let t = Duration::from_secs(60);
+
+    let Probe::Playlist(p) = y
+        .inspect(&srv.url("/static/three.xml"), false, t)
+        .await
+        .unwrap()
+    else {
+        panic!("expected a playlist");
+    };
+    assert_eq!(p.title, "Show");
+    assert_eq!(p.entries.len(), 3);
+    assert_eq!(p.entries[2].title.as_deref(), Some("Part 3"));
+    assert_eq!(p.entries[2].url, format!("{clip}?n=3"));
+
+    for url in [clip.clone(), srv.url("/static/one.xml")] {
+        let Probe::Video(i) = y.inspect(&url, false, t).await.unwrap() else {
+            panic!("expected one video for {url}");
+        };
+        assert!(!i.formats.is_empty(), "{url}");
+    }
 }

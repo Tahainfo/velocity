@@ -20,7 +20,9 @@ use std::{
 use tokio::sync::{mpsc, watch};
 use velocity_core::{DownloadState, ProgressSnapshot, SchedulerDecision, VelocityError};
 use velocity_engine::{ControlHandle, DownloadRequest, Engine, EngineConfig, Target};
-use velocity_extractor::{ExtractError, MediaDownloadRequest, MediaProgress, QualityPreset, YtDlp};
+use velocity_extractor::{
+    ExtractError, MediaDownloadRequest, MediaProgress, Probe, QualityPreset, YtDlp,
+};
 use velocity_media::Ffmpeg;
 use velocity_network::{ClientConfig, NetworkPolicy};
 use velocity_storage::{now_ms, DownloadRecord, MediaMeta, StorageError, Store};
@@ -70,15 +72,7 @@ impl From<VelocityError> for AppError {
 }
 impl From<ExtractError> for AppError {
     fn from(e: ExtractError) -> Self {
-        let code = match &e {
-            ExtractError::NotInstalled => "ytdlp_missing",
-            ExtractError::Unsupported => "unsupported",
-            ExtractError::AuthRequired => "auth_required",
-            ExtractError::Drm => "drm",
-            ExtractError::Blocked(_) => "blocked",
-            _ => "extractor",
-        };
-        Self::new(code, e.to_string())
+        Self::new(e.code(), e.to_string())
     }
 }
 impl From<serde_json::Error> for AppError {
@@ -412,9 +406,14 @@ impl AppCore {
                 Value::Null
             }
             "media_probe" => {
-                serde_json::to_value(self.media_probe(&arg::<String>(&args, "url")?).await?)?
+                let whole = opt_arg::<bool>(&args, "playlist")?.unwrap_or(false);
+                serde_json::to_value(
+                    self.media_probe(&arg::<String>(&args, "url")?, whole)
+                        .await?,
+                )?
             }
             "add_media_download" => self.add_media(&args)?,
+            "add_media_batch" => self.add_media_batch(&args)?,
             "stats" => self.stats_json(true),
             "performance" => self.performance_json(),
             "diagnostics" => self.diagnostics().await,
@@ -493,9 +492,39 @@ impl AppCore {
         }))
     }
 
-    async fn media_probe(&self, url: &str) -> AppResult<velocity_extractor::MediaInfo> {
+    async fn media_probe(&self, url: &str, whole_playlist: bool) -> AppResult<Probe> {
         let y = self.ytdlp()?;
-        Ok(y.probe(url, Duration::from_secs(90)).await?)
+        match y
+            .inspect(url, whole_playlist, Duration::from_secs(90))
+            .await
+        {
+            Err(ExtractError::Unsupported) if self.shows_foreign_frame(url).await => {
+                Err(AppError::new(
+                    "embedded",
+                    "no video that VELOCITY can download was found on this page. The page shows \
+                     content from another website, which may be where the video is",
+                ))
+            }
+            r => Ok(r?),
+        }
+    }
+
+    async fn shows_foreign_frame(&self, url: &str) -> bool {
+        let policy = NetworkPolicy {
+            allow_private: self.settings().allow_private_network,
+        };
+        let Ok(client) = velocity_network::build_client(&velocity_network::ClientConfig {
+            policy: policy.clone(),
+            ..Default::default()
+        }) else {
+            return false;
+        };
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            velocity_network::shows_foreign_frame(&client, &policy, url),
+        )
+        .await
+        .unwrap_or(false)
     }
 
     fn ytdlp(&self) -> AppResult<YtDlp> {
@@ -633,6 +662,48 @@ impl AppCore {
             },
         );
         Ok(serde_json::to_value(view)?)
+    }
+
+    /// Queue several videos of a playlist with one quality preset.
+    fn add_media_batch(&self, args: &Value) -> AppResult<Value> {
+        let items: Vec<Value> = arg(args, "items")?;
+        let preset: QualityPreset = arg(args, "preset")?;
+        let folder: Option<String> = opt_arg(args, "folder")?;
+        if items.is_empty() || items.len() > velocity_extractor::PLAYLIST_LIMIT {
+            return Err(AppError::new(
+                "bad_request",
+                format!(
+                    "choose between 1 and {} videos",
+                    velocity_extractor::PLAYLIST_LIMIT
+                ),
+            ));
+        }
+        // One path component, whatever the site called its playlist.
+        let dest = folder.filter(|f| !f.trim().is_empty()).map(|f| {
+            Path::new(&self.settings().download_dir)
+                .join(velocity_core::sanitize::sanitize_filename(&f))
+                .display()
+                .to_string()
+        });
+        let mut added = 0;
+        let mut failed = Vec::new();
+        for item in &items {
+            let mut one = item.clone();
+            let Some(o) = one.as_object_mut() else {
+                return Err(AppError::new("bad_request", "invalid playlist item"));
+            };
+            o.insert("preset".into(), serde_json::to_value(preset)?);
+            o.insert("destDir".into(), json!(dest));
+            o.remove("formatId");
+            match self.add_media(&one) {
+                Ok(_) => added += 1,
+                Err(e) => failed.push(json!({
+                    "title": item.get("title").and_then(|t| t.as_str()),
+                    "message": e.message,
+                })),
+            }
+        }
+        Ok(json!({ "added": added, "failed": failed }))
     }
 
     pub fn list_downloads(&self) -> AppResult<Vec<DownloadView>> {

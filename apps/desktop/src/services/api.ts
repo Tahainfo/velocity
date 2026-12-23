@@ -4,12 +4,13 @@ import {
   DownloadViewSchema,
   HistoryEntrySchema,
   InspectSchema,
-  MediaInfoSchema,
   PerformanceSchema,
+  ProbeSchema,
   SettingsSchema,
   StatsSchema,
   type MediaFormat,
   type MediaInfo,
+  type PlaylistEntry,
   type QualityPreset,
   type Settings,
 } from "@/lib/schemas";
@@ -35,7 +36,14 @@ export const api = {
   reorder: (ids: string[]) => call("reorder", { ids }, Void),
   history: (limit = 500) => call("history", { limit }, z.array(HistoryEntrySchema)),
   removeHistory: (id: number) => call("remove_history", { id }, Void),
-  mediaProbe: (url: string) => call("media_probe", { url }, MediaInfoSchema),
+  /** `playlist`: list the whole playlist when the link is a video inside one. */
+  mediaProbe: (url: string, playlist = false) => call("media_probe", { url, playlist }, ProbeSchema),
+  addMediaBatch: (entries: PlaylistEntry[], preset: QualityPreset, folder: string | null) =>
+    call(
+      "add_media_batch",
+      { preset, folder, items: entries.map((e) => ({ url: e.url, title: e.title, thumbnail: e.thumbnail, info: { durationSecs: e.durationSecs, uploader: e.uploader } })) },
+      z.object({ added: z.number(), failed: z.array(z.object({ title: z.string().nullable(), message: z.string() })) }),
+    ),
   addMedia: (url: string, info: MediaInfo, choice: { preset?: QualityPreset; format?: MediaFormat }) =>
     call(
       "add_media_download",

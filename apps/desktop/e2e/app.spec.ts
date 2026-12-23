@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import fs from "node:fs";
 import path from "node:path";
 
 const SRV = "http://127.0.0.1:18090";
@@ -116,6 +117,45 @@ test("video extractor lists real formats and queues a download", async ({ page }
   await expect(page.getByRole("radio", { name: "Best available" })).toBeVisible();
   await page.getByRole("radio", { name: "Audio only" }).click();
   await expect(page.getByTestId("media-download")).toContainText("Audio only");
+});
+
+test("playlist: choose videos and queue them in one folder", async ({ page }) => {
+  await page.goto(APP);
+  await nav(page, "Video");
+  await page.getByLabel("Video URL").fill(`${SRV}/static/feed.xml`);
+  await page.getByRole("button", { name: "Inspect" }).click();
+  await expect(page.getByTestId("playlist-title")).toHaveText("Test show", { timeout: 30_000 });
+  await expect(page.getByTestId("playlist-entry")).toHaveCount(3);
+  await expect(page.getByTestId("playlist-download")).toContainText("Download 3 videos");
+  await page.getByRole("checkbox", { name: /Second part/ }).uncheck();
+  await page.getByLabel("Playlist quality").selectOption("p480");
+  if (process.env.VELOCITY_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.VELOCITY_E2E_SHOTS, "playlist.png") });
+  await page.getByTestId("playlist-download").click();
+  await expect(page.getByText("2 videos queued")).toBeVisible();
+  const rows = page.getByTestId("download-row");
+  await expect(rows.filter({ hasText: "First part" })).toHaveAttribute("data-state", "completed", { timeout: 45_000 });
+  await expect(rows.filter({ hasText: "Third part" })).toHaveAttribute("data-state", "completed", { timeout: 45_000 });
+  await expect(rows.filter({ hasText: "Second part" })).toHaveCount(0);
+  expect(fs.readdirSync(path.join(dl(), "Test show"))).toHaveLength(2);
+});
+
+test("a web page is explained instead of failing silently", async ({ page }) => {
+  await page.goto(APP);
+  await nav(page, "Video");
+  await page.getByLabel("Video URL").fill(`${SRV}/static/page.html`);
+  await page.getByRole("button", { name: "Inspect" }).click();
+  const box = page.getByTestId("media-error");
+  await expect(box).toContainText("No video found", { timeout: 30_000 });
+  await expect(box.getByRole("button", { name: "Save the link as a file" })).toBeVisible();
+  if (process.env.VELOCITY_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.VELOCITY_E2E_SHOTS, "error.png") });
+  // the same kind of page pasted on the Downloads screen (no file extension) is not saved as a file
+  await page.route("**/invoke/inspect_url**", (route) =>
+    route.fulfill({ json: { filename: null, totalBytes: null, acceptsRanges: false, resumable: false, contentType: "text/html; charset=utf-8", host: "127.0.0.1", finalUrl: SRV } }),
+  );
+  await nav(page, "Downloads");
+  await addUrl(page, `${SRV}/file/1000?seed=9`);
+  await expect(page.getByRole("heading", { level: 1, name: "Video extractor" })).toBeVisible();
+  await expect(page.getByLabel("Video URL")).toHaveValue(`${SRV}/file/1000?seed=9`);
 });
 
 test("UI stays responsive under concurrent downloads", async ({ page }) => {

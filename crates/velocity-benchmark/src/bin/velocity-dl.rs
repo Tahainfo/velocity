@@ -14,7 +14,7 @@ use serde_json::json;
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 use velocity_core::ConcurrencyMode;
 use velocity_engine::{DownloadRequest, Engine, EngineConfig, Target};
-use velocity_extractor::{MediaDownloadRequest, QualityPreset, YtDlp};
+use velocity_extractor::{MediaDownloadRequest, Probe, QualityPreset, YtDlp};
 use velocity_network::{ClientConfig, NetworkPolicy};
 
 struct Args {
@@ -198,12 +198,25 @@ fn ytdlp(policy: NetworkPolicy) -> Result<YtDlp, String> {
 }
 
 async fn probe(a: &Args, policy: NetworkPolicy) -> Result<serde_json::Value, String> {
-    let i = ytdlp(policy)?
-        .probe(&a.url, Duration::from_secs(120))
+    let i = match ytdlp(policy)?
+        .inspect(&a.url, false, Duration::from_secs(120))
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+    {
+        Probe::Video(i) => i,
+        Probe::Playlist(p) => {
+            return Ok(json!({
+                "ok": true, "kind": "playlist", "title": p.title, "extractor": p.extractor,
+                "entries": p.entries.len(), "truncated": p.truncated,
+                "with_duration": p.entries.iter().filter(|e| e.duration_secs.is_some()).count(),
+                "unavailable": p.entries.iter().filter(|e| e.unavailable).count(),
+                "nested_lists": p.entries.iter().filter(|e| e.is_playlist).count(),
+                "first": p.entries.first(),
+            }))
+        }
+    };
     Ok(json!({
-        "ok": true, "title": i.title, "extractor": i.extractor, "duration_secs": i.duration_secs,
+        "ok": true, "kind": "video", "title": i.title, "extractor": i.extractor, "duration_secs": i.duration_secs,
         "formats": i.formats.len(),
         "video_formats": i.formats.iter().filter(|f| f.has_video).count(),
         "audio_only_formats": i.formats.iter().filter(|f| f.has_audio && !f.has_video).count(),

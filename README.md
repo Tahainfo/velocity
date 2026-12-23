@@ -73,6 +73,8 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 
 **Video**, through [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org)
 - Shows only the formats that really exist for a video
+- Playlists, channels and podcast feeds: choose the videos and queue them all in one quality
+- Explains why a page cannot be downloaded, and what to try next
 - Audio-only, video-only or merged output, without re-encoding
 - HLS and DASH streams
 
@@ -85,9 +87,9 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 
 ## Install
 
-> **Status: 0.1.0, pre-release.** Tested on one Windows 10 PC: 84 of 84 Rust tests, 7 of 7 interface tests, installers, and real HTTPS, YouTube, HLS and DASH downloads. See the [validation report](docs/WINDOWS_VALIDATION.md).
+> **Status: 0.2.0, pre-release.** The automated tests run on Windows and Linux for every change. Version 0.1.0 was also validated on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads; the new features of 0.2.0 have not been checked there yet. See the [validation report](docs/WINDOWS_VALIDATION.md).
 
-1. Open the [Releases page](https://github.com/Tahainfo/velocity/releases) and download `VELOCITY_0.1.0_x64-setup.exe`.
+1. Open the [Releases page](https://github.com/Tahainfo/velocity/releases) and download the latest `VELOCITY_..._x64-setup.exe`.
 2. Run it. No administrator rights are needed, and yt-dlp and FFmpeg are included.
 
 The installer is not code-signed yet, so Windows SmartScreen shows a warning: choose **More info**, then **Run anyway**. Checksums are listed with each release.
@@ -115,6 +117,7 @@ cargo build --release -p velocity-benchmark
 
 - Tested on Windows 10 only. Windows 11 has not been tried.
 - Speeds varied widely between runs on the one real, slow line we tested.
+- Playlists list at most 500 items.
 - Subtitle download has not been validated.
 - Videos that require signing in are not supported.
 

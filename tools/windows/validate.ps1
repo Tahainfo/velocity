@@ -420,6 +420,14 @@ if (-not $SkipMedia -and (Test-Path $Dl)) {
         @{ status = 'pass'; detail = "'$($j.title)' via $($j.extractor): $($j.formats) formats (max $($j.max_height)p), presets [$($j.presets -join ',')], subtitles [$($j.subtitles -join ',')]"; data = $j }
       }
     }
+    Step 'media-playlist-youtube' {
+      # Blender's own channel: lists videos without opening each one
+      $r = Invoke-Logged 'media-playlist-youtube' $Dl @('probe', 'https://www.youtube.com/@BlenderOfficial/videos') $Root 300
+      $j = Get-Json $r.Out
+      if (-not $j.ok) { throw "probe failed: $($j.error)" }
+      if ($j.kind -ne 'playlist' -or $j.entries -lt 2) { throw "expected a playlist, got $($j.kind) with $($j.entries) entries" }
+      @{ status = 'pass'; detail = "'$($j.title)': $($j.entries) videos listed, first '$($j.first.title)'"; data = $j }
+    }
     $jobs = @(
       @{ n = 'youtube-audio-only'; u = $samples.youtube; a = @('--preset', 'audio_only') },
       @{ n = 'youtube-480p-merged'; u = $samples.youtube; a = @('--preset', 'p480') },

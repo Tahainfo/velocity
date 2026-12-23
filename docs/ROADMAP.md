@@ -37,7 +37,8 @@ Status legend: ✅ implemented and tested · 🟡 implemented, not fully tested 
 8. ⛔ **Global bandwidth limiter** (token bucket shared by all downloads).
 9. 🔶 **Native DASH**: DASH works through yt-dlp; the native fragment
    downloader handles HLS only.
-10. ⛔ **Playlists / batch import** (paste many URLs, yt-dlp playlists).
+10. 🟡 **Playlists / batch import**: playlists, channels and podcast feeds are
+   done in 0.2.0 (up to 500 items). Pasting many URLs at once is still open.
 11. ⛔ **Code signing and auto-update** (requires a certificate and an update
     endpoint the project owner controls).
 12. ⛔ macOS/Linux packaging (the core already builds and is tested on Linux).

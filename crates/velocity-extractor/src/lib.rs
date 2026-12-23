@@ -28,71 +28,173 @@ pub enum ExtractError {
     NotInstalled,
     #[error("blocked: {0}")]
     Blocked(String),
-    #[error("this site or URL is not supported")]
+    #[error("no video that VELOCITY can download was found on this page")]
     Unsupported,
-    #[error("the content requires signing in or is private")]
+    #[error("this content needs an account: it is private, for members only, or requires signing in. VELOCITY does not sign in to websites")]
     AuthRequired,
-    #[error("the content is DRM-protected; VELOCITY does not circumvent DRM")]
+    #[error("this content is age-restricted and the site asks for a signed-in account")]
+    AgeRestricted,
+    #[error("the site asked to confirm that you are not a bot. Wait a while before trying again; a VPN or shared network often causes this")]
+    BotCheck,
+    #[error("this content is DRM-protected; VELOCITY does not circumvent DRM")]
     Drm,
-    #[error("the content is unavailable (removed, region-locked or age-restricted)")]
+    #[error("this content is not available in your country")]
+    RegionLocked,
+    #[error("this content is unavailable: it was removed or the link is wrong")]
     Unavailable,
-    #[error("the site is rate limiting requests (HTTP 429); try again later")]
+    #[error("this live stream or premiere has not started yet")]
+    NotStarted,
+    #[error("the site refused the request (HTTP 403)")]
+    Refused,
+    #[error("the site is limiting requests (HTTP 429); try again later")]
     RateLimited,
     #[error("network error: {0}")]
     Network(String),
-    #[error("timed out")]
+    #[error("the site took too long to answer")]
     Timeout,
     #[error("cancelled")]
     Cancelled,
-    #[error("yt-dlp failed: {0}")]
+    #[error("yt-dlp could not read this page: {0}")]
     Failed(String),
+}
+
+impl ExtractError {
+    /// Stable identifier used by the UI to pick a title and advice.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotInstalled => "ytdlp_missing",
+            Self::Blocked(_) => "blocked",
+            Self::Unsupported => "unsupported",
+            Self::AuthRequired => "auth_required",
+            Self::AgeRestricted => "age_restricted",
+            Self::BotCheck => "bot_check",
+            Self::Drm => "drm",
+            Self::RegionLocked => "region_locked",
+            Self::Unavailable => "unavailable",
+            Self::NotStarted => "not_started",
+            Self::Refused => "refused",
+            Self::RateLimited => "rate_limited",
+            Self::Network(_) => "network",
+            Self::Timeout => "timeout",
+            Self::Cancelled => "cancelled",
+            Self::Failed(_) => "extractor",
+        }
+    }
+}
+
+/// The last yt-dlp error line without the parts meant for bug reports.
+fn error_line(stderr: &str) -> String {
+    let line = stderr
+        .lines()
+        .rev()
+        .find(|l| l.contains("ERROR"))
+        .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
+        .unwrap_or("")
+        .trim();
+    let line = line.strip_prefix("ERROR:").unwrap_or(line).trim();
+    let end = [
+        "; please report",
+        ". please report",
+        " please report this issue",
+    ]
+    .iter()
+    .filter_map(|m| line.to_ascii_lowercase().find(m))
+    .min()
+    .unwrap_or(line.len());
+    line[..end].trim().to_string()
 }
 
 /// Classify yt-dlp stderr into actionable errors.
 pub fn classify_stderr(stderr: &str) -> ExtractError {
-    let s = stderr.to_ascii_lowercase();
-    let last = stderr
-        .lines()
-        .rev()
-        .find(|l| l.contains("ERROR"))
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if s.contains("unsupported url") {
+    let last = error_line(stderr);
+    // Only error lines count, and never the URLs in them: a page address may
+    // well contain words such as "drm" or "login".
+    let errors: Vec<&str> = stderr.lines().filter(|l| l.contains("ERROR")).collect();
+    let text = if errors.is_empty() {
+        stderr.to_string()
+    } else {
+        errors.join("\n")
+    };
+    let s = text
+        .split_whitespace()
+        .filter(|w| !w.contains("://"))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .replace('\u{2019}', "'");
+    let has = |needles: &[&str]| needles.iter().any(|n| s.contains(n));
+    let word = |w: &str| {
+        s.split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|t| t == w)
+    };
+    if has(&[
+        "unsupported url",
+        "no video formats found",
+        "no media found",
+        "there is no video",
+        "there's no video",
+    ]) {
         ExtractError::Unsupported
-    } else if s.contains("drm") {
+    } else if word("drm") {
         ExtractError::Drm
-    } else if s.contains("http error 429") || s.contains("too many requests") {
+    } else if has(&["http error 429", "too many requests"]) {
         ExtractError::RateLimited
-    } else if s.contains("sign in")
-        || s.contains("login required")
-        || s.contains("private video")
-        || s.contains("requires authentication")
-        || s.contains("cookies")
-    {
+    } else if has(&["not a bot"]) {
+        ExtractError::BotCheck
+    } else if has(&["confirm your age", "age-restricted", "age restricted"]) {
+        ExtractError::AgeRestricted
+    } else if has(&[
+        "premieres in",
+        "live event will begin",
+        "has not started",
+        "is offline",
+        "not currently live",
+    ]) {
+        ExtractError::NotStarted
+    } else if has(&[
+        "geo restrict",
+        "geo-restrict",
+        "your country",
+        "your location",
+    ]) {
+        ExtractError::RegionLocked
+    } else if has(&[
+        "sign in",
+        "login required",
+        "log in",
+        "logged-in",
+        "private video",
+        "video is private",
+        "requires authentication",
+        "members-only",
+        "members only",
+        "subscribers",
+        "cookies",
+    ]) {
         ExtractError::AuthRequired
-    } else if s.contains("video unavailable")
-        || s.contains("is not available")
-        || s.contains("has been removed")
-        || s.contains("geo restrict")
-        || s.contains("not available in your country")
-        || s.contains("age-restricted")
-        || s.contains("age restricted")
-    {
+    } else if has(&[
+        "unavailable",
+        "is not available",
+        "has been removed",
+        "no longer available",
+        "does not exist",
+        "http error 404",
+        "http error 410",
+    ]) {
         ExtractError::Unavailable
-    } else if s.contains("unable to download webpage")
-        || s.contains("connection")
-        || s.contains("timed out")
-        || s.contains("name or service not known")
-        || s.contains("proxy")
-    {
+    } else if has(&["http error 403"]) {
+        ExtractError::Refused
+    } else if has(&[
+        "unable to download",
+        "connection",
+        "timed out",
+        "name or service not known",
+        "getaddrinfo failed",
+        "proxy",
+    ]) {
         ExtractError::Network(last)
     } else {
-        ExtractError::Failed(if last.is_empty() {
-            stderr.lines().last().unwrap_or("").to_string()
-        } else {
-            last
-        })
+        ExtractError::Failed(last)
     }
 }
 
@@ -183,10 +285,15 @@ fn codec_present(c: &Option<String>) -> bool {
 pub fn parse_info(json: &str) -> Result<MediaInfo, ExtractError> {
     let v: serde_json::Value = serde_json::from_str(json)
         .map_err(|e| ExtractError::Failed(format!("invalid JSON from yt-dlp: {e}")))?;
-    if v.get("_type").and_then(|t| t.as_str()) == Some("playlist") {
-        return Err(ExtractError::Failed(
-            "playlists are not supported yet; paste a single item URL".into(),
-        ));
+    if is_playlist(&v) {
+        // A page with one embedded video is reported as a playlist of one.
+        return match v.get("entries").and_then(|e| e.as_array()) {
+            Some(e) if e.len() == 1 => parse_info(&e[0].to_string()),
+            Some(e) if e.is_empty() => Err(ExtractError::Unsupported),
+            _ => Err(ExtractError::Failed(
+                "this link contains several videos; inspect it as a playlist".into(),
+            )),
+        };
     }
     let raw_formats: Vec<serde_json::Value> = match v.get("formats").and_then(|f| f.as_array()) {
         Some(a) => a.clone(),
@@ -288,6 +395,136 @@ pub fn parse_info(json: &str) -> Result<MediaInfo, ExtractError> {
     })
 }
 
+/// Most playlist entries listed in one inspection.
+pub const PLAYLIST_LIMIT: usize = 500;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistEntry {
+    pub url: String,
+    pub title: Option<String>,
+    pub duration_secs: Option<f64>,
+    pub thumbnail: Option<String>,
+    pub uploader: Option<String>,
+    /// The entry is itself a list (for example a channel's "Videos" tab).
+    pub is_playlist: bool,
+    /// Listed by the site but private or deleted.
+    pub unavailable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistInfo {
+    pub title: String,
+    pub webpage_url: String,
+    pub extractor: String,
+    pub uploader: Option<String>,
+    pub entries: Vec<PlaylistEntry>,
+    /// Number of items according to the site, when it says so.
+    pub total_count: Option<u64>,
+    /// More than [`PLAYLIST_LIMIT`] items exist; only the first ones are listed.
+    pub truncated: bool,
+}
+
+/// What a link turned out to be.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Probe {
+    Video(MediaInfo),
+    Playlist(PlaylistInfo),
+}
+
+fn is_playlist(v: &serde_json::Value) -> bool {
+    matches!(
+        v.get("_type").and_then(|t| t.as_str()),
+        Some("playlist" | "multi_video")
+    )
+}
+
+fn collect_entries(v: &serde_json::Value, page: &str, out: &mut Vec<PlaylistEntry>, depth: u8) {
+    for e in v
+        .get("entries")
+        .and_then(|e| e.as_array())
+        .into_iter()
+        .flatten()
+    {
+        if is_playlist(e) && depth < 3 {
+            collect_entries(e, page, out, depth + 1);
+            continue;
+        }
+        let is_link = matches!(
+            e.get("_type").and_then(|t| t.as_str()),
+            Some("url" | "url_transparent")
+        );
+        // For a fully extracted item "url" would be a direct, possibly signed
+        // media address; only its page address may leave the backend.
+        let url = if is_link {
+            opt_str(e, "url")
+        } else {
+            opt_str(e, "webpage_url").filter(|u| u != page)
+        };
+        let Some(url) = url.filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        else {
+            continue;
+        };
+        let title = opt_str(e, "title");
+        let ie = opt_str(e, "ie_key")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        out.push(PlaylistEntry {
+            url,
+            unavailable: matches!(
+                title.as_deref(),
+                Some("[Private video]" | "[Deleted video]")
+            ),
+            title,
+            duration_secs: opt_f(e, "duration"),
+            thumbnail: opt_str(e, "thumbnail").or_else(|| {
+                e.get("thumbnails")
+                    .and_then(|t| t.as_array())
+                    .and_then(|t| t.last())
+                    .and_then(|t| opt_str(t, "url"))
+            }),
+            uploader: opt_str(e, "uploader").or_else(|| opt_str(e, "channel")),
+            is_playlist: ["tab", "playlist", "channel", "album"]
+                .iter()
+                .any(|k| ie.ends_with(k)),
+        });
+    }
+}
+
+/// Parse `yt-dlp --flat-playlist -J` output for a playlist.
+fn parse_playlist(v: &serde_json::Value) -> Result<PlaylistInfo, ExtractError> {
+    let webpage_url = opt_str(v, "webpage_url").unwrap_or_default();
+    let mut entries = Vec::new();
+    collect_entries(v, &webpage_url, &mut entries, 0);
+    if entries.is_empty() {
+        let listed = v
+            .get("entries")
+            .and_then(|e| e.as_array())
+            .is_some_and(|e| !e.is_empty());
+        return Err(ExtractError::Failed(
+            if listed {
+                "this page has several videos without a link of their own"
+            } else {
+                "this playlist is empty"
+            }
+            .into(),
+        ));
+    }
+    let truncated = entries.len() > PLAYLIST_LIMIT;
+    entries.truncate(PLAYLIST_LIMIT);
+    Ok(PlaylistInfo {
+        title: opt_str(v, "title").unwrap_or_else(|| "Playlist".into()),
+        webpage_url,
+        extractor: opt_str(v, "extractor_key").unwrap_or_default(),
+        uploader: opt_str(v, "uploader").or_else(|| opt_str(v, "channel")),
+        entries,
+        total_count: v.get("playlist_count").and_then(|c| c.as_u64()),
+        truncated,
+    })
+}
+
 /// Progress event parsed from our JSON `--progress-template`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -377,13 +614,7 @@ impl YtDlp {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .args([
-                "--ignore-config",
-                "--no-playlist",
-                "--no-warnings",
-                "--color",
-                "never",
-            ]);
+            .args(["--ignore-config", "--no-warnings", "--color", "never"]);
         #[cfg(windows)]
         {
             // CREATE_NO_WINDOW: no console flashing up from the GUI app
@@ -411,8 +642,58 @@ impl YtDlp {
 
     pub async fn probe(&self, url: &str, timeout: Duration) -> Result<MediaInfo, ExtractError> {
         self.check_url(url)?;
+        parse_info(&self.dump_json(url, &["--no-playlist"], timeout).await?)
+    }
+
+    /// Inspect a link that may be one video or a list. Lists are read without
+    /// opening every item, so large playlists stay fast. `whole_playlist`
+    /// decides what a link to a video *inside* a playlist means.
+    pub async fn inspect(
+        &self,
+        url: &str,
+        whole_playlist: bool,
+        timeout: Duration,
+    ) -> Result<Probe, ExtractError> {
+        self.check_url(url)?;
+        let range = format!("1:{}", PLAYLIST_LIMIT + 1);
+        let which = if whole_playlist {
+            "--yes-playlist"
+        } else {
+            "--no-playlist"
+        };
+        let json = self
+            .dump_json(url, &[which, "--flat-playlist", "-I", &range], timeout)
+            .await?;
+        let v: serde_json::Value = serde_json::from_str(&json)
+            .map_err(|e| ExtractError::Failed(format!("invalid JSON from yt-dlp: {e}")))?;
+        if !is_playlist(&v) {
+            return parse_info(&json).map(Probe::Video);
+        }
+        let count = v
+            .get("entries")
+            .and_then(|e| e.as_array())
+            .map_or(0, Vec::len);
+        if count == 1 && !whole_playlist {
+            if let Ok(p) = parse_playlist(&v) {
+                if p.entries.iter().any(|e| e.is_playlist) {
+                    return Ok(Probe::Playlist(p));
+                }
+            }
+            return self.probe(url, timeout).await.map(Probe::Video);
+        }
+        parse_playlist(&v).map(Probe::Playlist)
+    }
+
+    async fn dump_json(
+        &self,
+        url: &str,
+        options: &[&str],
+        timeout: Duration,
+    ) -> Result<String, ExtractError> {
         let mut c = self.base_cmd();
-        c.args(["-J", "--skip-download", "--"]).arg(url);
+        c.args(options)
+            .args(["-J", "--skip-download", "--"])
+            .arg(url);
         let out = tokio::time::timeout(timeout, c.output())
             .await
             .map_err(|_| ExtractError::Timeout)?
@@ -420,7 +701,7 @@ impl YtDlp {
         if !out.status.success() {
             return Err(classify_stderr(&String::from_utf8_lossy(&out.stderr)));
         }
-        parse_info(&String::from_utf8_lossy(&out.stdout))
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     /// Run a download. Progress is sent on `progress`; flipping `cancel` to
@@ -435,7 +716,7 @@ impl YtDlp {
         std::fs::create_dir_all(&req.out_dir).map_err(|e| ExtractError::Failed(e.to_string()))?;
         let mut c = self.base_cmd();
         // --print implies --quiet; --progress keeps the progress template output
-        c.args(["--newline", "--progress"])
+        c.args(["--no-playlist", "--newline", "--progress"])
             .args([
                 "--progress-template",
                 &format!("download:{PROGRESS_PREFIX}%(progress)j"),
@@ -616,7 +897,7 @@ mod tests {
         );
         assert_eq!(
             classify_stderr("ERROR: [youtube] x: Sign in to confirm your age"),
-            ExtractError::AuthRequired
+            ExtractError::AgeRestricted
         );
         assert_eq!(
             classify_stderr("ERROR: This video is DRM protected"),
@@ -632,9 +913,88 @@ mod tests {
         ));
         assert_eq!(
             classify_stderr("ERROR: [x] 1: This video is age-restricted"),
-            ExtractError::Unavailable
+            ExtractError::AgeRestricted
         );
-        assert_eq!(classify_stderr("ERROR: The uploader has not made this video available in your country; geo restricted"), ExtractError::Unavailable);
+        assert_eq!(classify_stderr("ERROR: The uploader has not made this video available in your country; geo restricted"), ExtractError::RegionLocked);
+        for (line, want) in [
+            (
+                "ERROR: [youtube] x: Sign in to confirm you\u{2019}re not a bot. Use --cookies",
+                ExtractError::BotCheck,
+            ),
+            (
+                "ERROR: [youtube] x: Private video. Sign in if you've been granted access",
+                ExtractError::AuthRequired,
+            ),
+            (
+                "ERROR: [youtube] x: Premieres in 3 hours",
+                ExtractError::NotStarted,
+            ),
+            (
+                "ERROR: [generic] Unable to download webpage: HTTP Error 404: Not Found",
+                ExtractError::Unavailable,
+            ),
+            (
+                "ERROR: [generic] Unable to download webpage: HTTP Error 403: Forbidden",
+                ExtractError::Refused,
+            ),
+        ] {
+            assert_eq!(classify_stderr(line), want, "{line}");
+        }
+    }
+
+    #[test]
+    fn urls_and_warnings_do_not_decide_the_error() {
+        assert!(matches!(
+            classify_stderr("WARNING: cookies are old\nERROR: [x] Unable to parse https://site.example/drm/login"),
+            ExtractError::Failed(_)
+        ));
+        assert_eq!(
+            classify_stderr("ERROR: [x] 1: Something broke; please report this issue on https://github.com/yt-dlp"),
+            ExtractError::Failed("[x] 1: Something broke".into())
+        );
+    }
+
+    #[test]
+    fn playlist_entries_hide_direct_media_urls() {
+        let v = serde_json::json!({
+        "_type": "playlist", "title": "L", "webpage_url": "https://s.example/list", "playlist_count": 9,
+        "entries": [
+            {"_type":"url","ie_key":"Youtube","url":"https://s.example/v/1","title":"One","duration":61,
+             "thumbnails":[{"url":"https://s.example/a.jpg"},{"url":"https://s.example/b.jpg"}]},
+            {"_type":"url","ie_key":"Youtube","url":"https://s.example/v/2","title":"[Private video]"},
+            {"_type":"url","ie_key":"YoutubeTab","url":"https://s.example/shorts","title":"Shorts"},
+            {"title":"direct","url":"https://cdn.example/x.mp4?sig=SECRET","webpage_url":"https://s.example/list"},
+            {"_type":"url","url":"file:///etc/passwd","title":"bad"},
+            {"_type":"playlist","entries":[{"_type":"url","url":"https://s.example/v/3"}]}
+        ]});
+        let p = parse_playlist(&v).unwrap();
+        let urls: Vec<_> = p.entries.iter().map(|e| e.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "https://s.example/v/1",
+                "https://s.example/v/2",
+                "https://s.example/shorts",
+                "https://s.example/v/3"
+            ]
+        );
+        assert_eq!(
+            p.entries[0].thumbnail.as_deref(),
+            Some("https://s.example/b.jpg")
+        );
+        assert!(p.entries[1].unavailable && p.entries[2].is_playlist);
+        assert_eq!((p.total_count, p.truncated), (Some(9), false));
+        assert!(!serde_json::to_string(&p).unwrap().contains("SECRET"));
+    }
+
+    #[test]
+    fn long_playlists_are_cut_and_say_so() {
+        let entries: Vec<_> = (0..=PLAYLIST_LIMIT)
+            .map(|i| serde_json::json!({"_type":"url","url":format!("https://s.example/{i}")}))
+            .collect();
+        let p = parse_playlist(&serde_json::json!({"_type":"playlist","entries":entries})).unwrap();
+        assert_eq!((p.entries.len(), p.truncated), (PLAYLIST_LIMIT, true));
+        assert!(parse_playlist(&serde_json::json!({"_type":"playlist","entries":[]})).is_err());
     }
 
     #[tokio::test]

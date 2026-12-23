@@ -113,3 +113,12 @@ export function isLikelyMediaPage(url: string): boolean {
     return false;
   }
 }
+
+/** True for ".../file.zip", false for ".../watch" or a bare site address. */
+export function hasFileExtension(url: string): boolean {
+  try {
+    return /\.[a-z0-9]{1,8}$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}

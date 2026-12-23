@@ -22,7 +22,8 @@ One command carries everything: Tauri `invoke("velocity", { cmd, args })`, or
 | `reorder` | `{ ids: string[] }` | `null` |
 | `history` | `{ limit? }` | `HistoryEntry[]` |
 | `remove_history` | `{ id }` | `null` |
-| `media_probe` | `{ url }` | `MediaInfo` (no direct media URLs) |
+| `media_probe` | `{ url, playlist? }` | `{ kind: "video", ...MediaInfo }` or `{ kind: "playlist", title, entries, totalCount, truncated, ... }` (no direct media URLs). `playlist: true` lists the whole playlist when the link is a video inside one |
+| `add_media_batch` | `{ items: [{ url, title?, thumbnail?, info? }] (max 500), preset, folder? }` | `{ added, failed: [{ title, message }] }`; `folder` is one folder name inside the download folder |
 | `add_media_download` | `{ url, preset? , formatId?, formatHasAudio?, title?, thumbnail?, info? }` | `DownloadView` |
 | `stats` | – | `Stats` incl. `history` samples |
 | `performance` | – | `Stats` + per-download speed, connections and scheduler decisions |
@@ -51,3 +52,12 @@ Error codes: `bad_request`, `blocked`, `invalid_url`, `http`, `network`,
 * Engine checkpoint → `<file>.velocity.json` every 1 s, after `fsync`.
 * State changes → SQLite immediately, in a transaction, validated against the
   state machine; `completed` only through `mark_completed` (file size check).
+
+## `media_probe` error codes
+
+`unsupported` (no video found), `embedded` (no video found, but the page shows
+a frame from another website), `auth_required`, `age_restricted`, `bot_check`,
+`drm`, `region_locked`, `unavailable`, `not_started`, `refused` (HTTP 403),
+`rate_limited`, `network`, `timeout`, `blocked`, `ytdlp_missing`, `extractor`
+(anything else, with yt-dlp's own message). `errors.ts` maps them to a title
+and advice.

@@ -2,9 +2,16 @@ import { useState } from "react";
 import { ArrowRight, Clapperboard, Link2, Loader2 } from "lucide-react";
 import { Button, Input } from "@/components/ui/primitives";
 import { api } from "@/services/api";
-import { isLikelyMediaPage, looksLikeUrl } from "@/lib/format";
+import { hasFileExtension, isLikelyMediaPage, looksLikeUrl } from "@/lib/format";
 import { errorText, useUi } from "@/stores/ui";
 import { useDownloads } from "@/stores/downloads";
+
+/** Best effort: when the check fails or is slow, the link is added as a file. */
+async function isWebPage(url: string): Promise<boolean> {
+  const check = api.inspect(url).then((i) => i.contentType?.startsWith("text/html") ?? false);
+  const slow = new Promise<boolean>((r) => setTimeout(() => r(false), 6000));
+  return Promise.race([check, slow]).catch(() => false);
+}
 
 /** Paste a URL: direct files are queued, media pages open the extractor. */
 export function AddUrlBar({ autoFocus }: { autoFocus?: boolean }) {
@@ -19,6 +26,12 @@ export function AddUrlBar({ autoFocus }: { autoFocus?: boolean }) {
     const submitted = url;
     setBusy(true);
     try {
+      // A page without a file extension may be a video page, not a file.
+      if (!hasFileExtension(submitted) && (await isWebPage(submitted.trim()))) {
+        setUrl((current) => (current === submitted ? "" : current));
+        openExtractor(submitted.trim());
+        return;
+      }
       const d = await api.addDownload(submitted.trim());
       useDownloads.getState().addNew(d);
       toast({ kind: "info", title: "Added to queue", body: d.url });

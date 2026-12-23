@@ -84,6 +84,14 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm build
           pnpm test:e2e
+      - name: Real playlist and video pages (informative, depends on the network)
+        continue-on-error: true
+        run: |
+          cargo build -p velocity-benchmark --bin velocity-dl
+          for u in 'https://www.youtube.com/@BlenderOfficial/videos' 'https://www.youtube.com/@BlenderOfficial' 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' 'https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_4K.webm' 'https://example.com/'; do
+            echo "== $u"
+            ./target/debug/velocity-dl probe "$u" || true
+          done
 
   desktop:
     name: Tauri shell (Windows)

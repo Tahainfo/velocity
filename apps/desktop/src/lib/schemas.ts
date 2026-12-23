@@ -156,6 +156,33 @@ export const MediaInfoSchema = z.object({
 });
 export type MediaInfo = z.infer<typeof MediaInfoSchema>;
 
+export const PlaylistEntrySchema = z.object({
+  url: z.string(),
+  title: z.string().nullable(),
+  durationSecs: z.number().nullable(),
+  thumbnail: z.string().nullable(),
+  uploader: z.string().nullable(),
+  isPlaylist: z.boolean(),
+  unavailable: z.boolean(),
+});
+export type PlaylistEntry = z.infer<typeof PlaylistEntrySchema>;
+
+export const PlaylistInfoSchema = z.object({
+  title: z.string(),
+  webpageUrl: z.string(),
+  extractor: z.string(),
+  uploader: z.string().nullable(),
+  entries: z.array(PlaylistEntrySchema),
+  totalCount: z.number().nullable(),
+  truncated: z.boolean(),
+});
+export type PlaylistInfo = z.infer<typeof PlaylistInfoSchema>;
+
+export const ProbeSchema = z.discriminatedUnion("kind", [
+  MediaInfoSchema.extend({ kind: z.literal("video") }),
+  PlaylistInfoSchema.extend({ kind: z.literal("playlist") }),
+]);
+
 export const HistoryEntrySchema = z.object({
   id: z.number(),
   downloadId: z.string().nullable(),
