@@ -1,11 +1,14 @@
 name: Release (Windows x64)
 
-# Builds installers as workflow artifacts only. Nothing is published to
-# GitHub Releases or any external account unless a maintainer adds that step.
+# Builds the installers, installs one and checks that it runs. A "v*" tag then
+# publishes them to GitHub Releases; a manual run only keeps them as artifacts.
 on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -31,16 +34,70 @@ jobs:
         run: pnpm install --frozen-lockfile
       - working-directory: apps/desktop
         run: pnpm tauri build --config src-tauri/tauri.sidecars.conf.json
-      - name: Checksums
+      - name: Collect installers and checksums
         shell: pwsh
         run: |
-          Get-ChildItem apps/desktop/src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi |
-            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } |
-            Out-File -Encoding ascii SHA256SUMS.txt
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item apps/desktop/src-tauri/target/release/bundle/nsis/*.exe, apps/desktop/src-tauri/target/release/bundle/msi/*.msi release
+          Get-ChildItem release | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+            Set-Content -Encoding ascii SHA256SUMS.txt
+          Move-Item SHA256SUMS.txt release
+          Get-Content release/SHA256SUMS.txt
+      - name: Install and run the installer
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release/*-setup.exe
+          $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'VELOCITY'
+          Get-ChildItem $dir -Recurse | Select-Object FullName, Length | Format-Table -AutoSize
+          foreach ($f in 'FFMPEG-LICENSE.txt','YT-DLP-THIRD-PARTY-LICENSES.txt','VELOCITY-LICENSE.txt','THIRD_PARTY_NOTICES.md') {
+            if (-not (Test-Path (Join-Path $dir "licenses/$f"))) { throw "missing licenses/$f" }
+          }
+          $yt = & (Join-Path $dir 'yt-dlp.exe') --version; if ($LASTEXITCODE) { throw 'yt-dlp does not run' }
+          $ff = (& (Join-Path $dir 'ffmpeg.exe') -version)[0]; if ($LASTEXITCODE) { throw 'ffmpeg does not run' }
+          & (Join-Path $dir 'ffprobe.exe') -version | Select-Object -First 1
+          $app = Start-Process (Join-Path $dir 'velocity-desktop.exe') -PassThru
+          Start-Sleep 15
+          if ($app.HasExited) { throw "app exited with $($app.ExitCode)" }
+          if (-not (Test-Path "$env:APPDATA/com.velocity.downloader/velocity.db")) { throw 'database not created' }
+          Stop-Process $app
+          $sums = (Get-Content release/SHA256SUMS.txt) -join "`n"
+          $fence = '```'
+          @"
+          Fast, crash-safe download manager for Windows, with video support built in.
+
+          ## Which file?
+
+          Download **$($setup.Name)** and run it. It installs for the current user, without administrator rights. The ``.msi`` is for managed deployments.
+
+          The installers are **not code-signed**, so Windows SmartScreen shows a warning: choose *More info*, then *Run anyway*. You can compare the checksums below first.
+
+          ## Included programs
+
+          - yt-dlp $yt
+          - $ff
+
+          Their licenses are in the ``licenses`` folder of the installation. See THIRD_PARTY_NOTICES.md.
+
+          ## SHA-256
+
+          $fence
+          $sums
+          $fence
+          "@ | Set-Content -Encoding utf8 notes.md
+          Get-Content notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: velocity-windows-x64
           path: |
-            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
-            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
-            SHA256SUMS.txt
+            release/*
+            notes.md
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem release).FullName --verify-tag --prerelease --title "VELOCITY $env:GITHUB_REF_NAME" --notes-file notes.md
+          if ($LASTEXITCODE) { throw 'publishing failed' }

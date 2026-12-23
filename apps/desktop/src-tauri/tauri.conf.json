@@ -33,7 +33,10 @@
     "category": "Utility",
     "shortDescription": "High-performance download manager",
     "longDescription": "VELOCITY is a segmented, adaptive, resumable download manager with video extraction via yt-dlp and FFmpeg.",
-    "copyright": "VELOCITY contributors",
+    "publisher": "Taha Ismaili",
+    "homepage": "https://github.com/Tahainfo/velocity",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2026 Taha Ismaili",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },

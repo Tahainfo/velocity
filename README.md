@@ -87,7 +87,14 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 
 > **Status: 0.1.0, pre-release.** Tested on one Windows 10 PC: 84 of 84 Rust tests, 7 of 7 interface tests, installers, and real HTTPS, YouTube, HLS and DASH downloads. See the [validation report](docs/WINDOWS_VALIDATION.md).
 
-There is no ready-made installer to download yet, so build it from source. You need [Rust](https://rustup.rs) (MSVC), Node.js 22+, pnpm 10 and the Visual Studio C++ Build Tools. Video downloads also need yt-dlp and FFmpeg on your `PATH`.
+1. Open the [Releases page](https://github.com/Tahainfo/velocity/releases) and download `VELOCITY_0.1.0_x64-setup.exe`.
+2. Run it. No administrator rights are needed, and yt-dlp and FFmpeg are included.
+
+The installer is not code-signed yet, so Windows SmartScreen shows a warning: choose **More info**, then **Run anyway**. Checksums are listed with each release.
+
+### Build from source
+
+You need [Rust](https://rustup.rs) (MSVC), Node.js 22+, pnpm 10 and the Visual Studio C++ Build Tools. Builds from source also need yt-dlp and FFmpeg on your `PATH` for video.
 
 ```powershell
 cd apps/desktop
@@ -95,8 +102,6 @@ pnpm install
 pnpm tauri build    # creates the MSI and setup.exe installers
 pnpm tauri dev      # or run it in development mode
 ```
-
-The installers are not code-signed, so Windows SmartScreen will show a warning.
 
 ### Command line
 
@@ -128,6 +133,10 @@ cargo build --release -p velocity-benchmark
 
 Download only content you have the right to save. VELOCITY does not bypass DRM, paywalls, access controls or rate limits.
 
+## Author
+
+Created by **Taha Ismaili** ([@Tahainfo](https://github.com/Tahainfo)).
+
 ## License
 
-[MIT](LICENSE). yt-dlp and FFmpeg are separate programs with their own licenses.
+[MIT](LICENSE) © 2026 Taha Ismaili. The installers include yt-dlp and FFmpeg, which have [their own licenses](THIRD_PARTY_NOTICES.md).
