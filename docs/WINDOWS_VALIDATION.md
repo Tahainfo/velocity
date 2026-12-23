@@ -129,3 +129,14 @@ yt-dlp writes in place of `?`) is downloaded, but VELOCITY then reports it as
 failed because it cannot find the file. Reproduced on a GitHub Windows runner.
 The path is now passed as ASCII JSON; the test
 `titles_in_any_language_are_downloaded` covers it and passes on Windows.
+
+## 0.2.1 on the same Windows 10 PC (2026-12-23)
+
+- The published `setup.exe` was installed over 0.2.0; the download history was
+  kept and Diagnostics shows 0.2.1.
+- "What is Creative Commons?" (Wikimedia Commons, CC BY-SA, 480p, 13.3 MB)
+  completed. The file is saved with `？` in its name and the app opens it in
+  its folder. The average speed shown was 306.7 KB/s, in line with the live
+  speed.
+- Not repeated on this PC: a title in Arabic or Chinese (covered by the
+  automated test on a Windows runner) and the full playlist download.
