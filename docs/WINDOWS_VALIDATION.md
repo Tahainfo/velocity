@@ -119,9 +119,9 @@ hand in the app:
   decoded from start to end without errors; the other six were only checked by
   the app's own result and their size.
 * Found: the average speed shown for finished videos was far too high, and rows
-  of a playlist could be out of order. Both fixed after 0.2.0.
+  of a playlist could be out of order. Both fixed in 0.2.1.
 
-### Known defect in the 0.2.0 installer (fixed on main)
+### Known defect in the 0.2.0 installer (fixed in 0.2.1)
 
 On Windows, a video whose file name contains a character outside the system
 code page (Arabic or Chinese letters on a Western system, or the `？` that

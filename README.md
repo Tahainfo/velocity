@@ -87,7 +87,7 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 
 ## Install
 
-> **Status: 0.2.0, pre-release.** The automated tests run on Windows and Linux for every change. Version 0.1.0 was also validated on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads; version 0.2.0 was checked there with a real 7-video YouTube playlist. See the [validation report](docs/WINDOWS_VALIDATION.md).
+> **Status: 0.2.1, pre-release.** The automated tests run on Windows and Linux for every change. Version 0.1.0 was also validated on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads; version 0.2.0 was checked there with a real 7-video YouTube playlist. See the [validation report](docs/WINDOWS_VALIDATION.md).
 
 1. Open the [Releases page](https://github.com/Tahainfo/velocity/releases) and download the latest `VELOCITY_..._x64-setup.exe`.
 2. Run it. No administrator rights are needed, and yt-dlp and FFmpeg are included.
