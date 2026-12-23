@@ -1,17 +1,9 @@
 import { useState } from "react";
 import { ArrowRight, Clapperboard, Link2, Loader2 } from "lucide-react";
 import { Button, Input } from "@/components/ui/primitives";
-import { api } from "@/services/api";
-import { hasFileExtension, isLikelyMediaPage, looksLikeUrl } from "@/lib/format";
+import { isLikelyMediaPage, looksLikeUrl } from "@/lib/format";
+import { addAsFile } from "@/services/addUrl";
 import { errorText, useUi } from "@/stores/ui";
-import { useDownloads } from "@/stores/downloads";
-
-/** Best effort: when the check fails or is slow, the link is added as a file. */
-async function isWebPage(url: string): Promise<boolean> {
-  const check = api.inspect(url).then((i) => i.contentType?.startsWith("text/html") ?? false);
-  const slow = new Promise<boolean>((r) => setTimeout(() => r(false), 6000));
-  return Promise.race([check, slow]).catch(() => false);
-}
 
 /** Paste a URL: direct files are queued, media pages open the extractor. */
 export function AddUrlBar({ autoFocus }: { autoFocus?: boolean }) {
@@ -26,15 +18,7 @@ export function AddUrlBar({ autoFocus }: { autoFocus?: boolean }) {
     const submitted = url;
     setBusy(true);
     try {
-      // A page without a file extension may be a video page, not a file.
-      if (!hasFileExtension(submitted) && (await isWebPage(submitted.trim()))) {
-        setUrl((current) => (current === submitted ? "" : current));
-        openExtractor(submitted.trim());
-        return;
-      }
-      const d = await api.addDownload(submitted.trim());
-      useDownloads.getState().addNew(d);
-      toast({ kind: "info", title: "Added to queue", body: d.url });
+      await addAsFile(submitted.trim());
       // keep a new URL the user typed while this one was being added
       setUrl((current) => (current === submitted ? "" : current));
     } catch (e) {
@@ -52,8 +36,8 @@ export function AddUrlBar({ autoFocus }: { autoFocus?: boolean }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex items-center gap-2 w-full" aria-label="Add download">
-      <div className="relative flex-1">
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 w-full" aria-label="Add download">
+      <div className="relative flex-1 basis-full md:basis-0">
         <Link2 size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
         <Input
           autoFocus={autoFocus}
@@ -65,10 +49,10 @@ export function AddUrlBar({ autoFocus }: { autoFocus?: boolean }) {
           spellCheck={false}
         />
       </div>
-      <Button type="button" variant="secondary" className="h-11" disabled={!valid || busy} onClick={() => openExtractor(url.trim())}>
+      <Button type="button" variant="secondary" className="h-11 flex-1 justify-center md:flex-none" disabled={!valid || busy} onClick={() => openExtractor(url.trim())}>
         <Clapperboard size={16} /> Video
       </Button>
-      <Button type="button" variant="primary" className="h-11" disabled={!valid || busy} onClick={() => void addFile()}>
+      <Button type="button" variant="primary" className="h-11 flex-1 justify-center md:flex-none" disabled={!valid || busy} onClick={() => void addFile()}>
         {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />} Download
       </Button>
     </form>

@@ -34,6 +34,12 @@ pub const EV_NOTIFY: &str = "velocity://notify";
 
 pub trait EventSink: Send + Sync + 'static {
     fn emit(&self, event: &str, payload: Value);
+
+    /// Open a file, or show it in its folder. Shells return `None` to use the
+    /// desktop's own way; Android has a different one.
+    fn open(&self, _path: &Path, _reveal: bool) -> Option<Result<(), String>> {
+        None
+    }
 }
 
 /// Error shape sent to the UI.
@@ -220,7 +226,7 @@ fn is_executable_like(p: &Path) -> bool {
     const RISKY: &[&str] = &[
         "exe", "msi", "msix", "appx", "bat", "cmd", "com", "scr", "pif", "ps1", "psm1", "vbs",
         "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "reg", "jar", "cpl", "dll", "sys",
-        "sh", "app", "command", "desktop",
+        "sh", "app", "command", "desktop", "apk", "apks", "apkm", "xapk",
     ];
     p.extension()
         .and_then(|e| e.to_str())
@@ -439,7 +445,7 @@ impl AppCore {
             }
             "open_folder" => {
                 let dir = self.settings().download_dir;
-                opener::open(&dir).map_err(|e| AppError::new("io", e.to_string()))?;
+                self.open_native(Path::new(&dir), false)?;
                 Value::Null
             }
             _ => {
@@ -1155,11 +1161,16 @@ impl AppCore {
         let rec = self.store.lock().unwrap().get(id)?;
         let p = rec.final_path.map(PathBuf::from).filter(|p| p.exists());
         match p {
-            Some(p) if reveal || is_executable_like(&p) => {
-                opener::reveal(&p).map_err(|e| AppError::new("io", e.to_string()))
-            }
-            Some(p) => opener::open(&p).map_err(|e| AppError::new("io", e.to_string())),
-            None => opener::open(&rec.dest_dir).map_err(|e| AppError::new("io", e.to_string())),
+            Some(p) => self.open_native(&p, reveal || is_executable_like(&p)),
+            None => self.open_native(Path::new(&rec.dest_dir), false),
+        }
+    }
+
+    fn open_native(&self, p: &Path, reveal: bool) -> AppResult<()> {
+        match self.sink.open(p, reveal) {
+            Some(r) => r.map_err(|e| AppError::new("io", e)),
+            None if reveal => opener::reveal(p).map_err(|e| AppError::new("io", e.to_string())),
+            None => opener::open(p).map_err(|e| AppError::new("io", e.to_string())),
         }
     }
 
@@ -1444,6 +1455,7 @@ mod tests {
     fn risky_extensions() {
         assert!(is_executable_like(Path::new("C:/x/setup.EXE")));
         assert!(is_executable_like(Path::new("a.ps1")));
+        assert!(is_executable_like(Path::new("app.apk")));
         assert!(!is_executable_like(Path::new("movie.mp4")));
     }
 }

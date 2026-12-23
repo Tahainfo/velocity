@@ -70,7 +70,7 @@ export function Queue() {
         }
       />
       {selected.size > 0 && (
-        <Panel className="p-3 mb-3 flex items-center gap-2">
+        <Panel className="p-3 mb-3 flex flex-wrap items-center gap-2">
           <span className="text-sm text-ink-300 px-2">{selected.size} selected</span>
           <Button size="sm" onClick={() => void batch(api.resume)}>
             <Play size={14} /> Start
@@ -98,15 +98,15 @@ export function Queue() {
         ) : (
           <ul>
             {queue.map((d, i) => (
-              <li key={d.id} className="flex items-center gap-3 px-5 py-2.5 border-t border-ink-700/60" data-testid="queue-row">
+              <li key={d.id} className="flex flex-wrap md:flex-nowrap items-center gap-x-3 gap-y-1 px-4 md:px-5 py-2.5 border-t border-ink-700/60" data-testid="queue-row">
                 <input type="checkbox" checked={selected.has(d.id)} onChange={() => toggle(d.id)} aria-label={`Select ${displayName(d)}`} className="accent-volt-500 h-4 w-4" />
                 <span className="num text-xs text-ink-400 w-6 text-right">{i + 1}</span>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-[70%] md:basis-0">
                   <p className="truncate text-sm font-medium">{displayName(d)}</p>
                   <p className="truncate text-xs text-ink-400">{displayUrl(d.url)}</p>
                 </div>
                 {d.priority !== 0 && <span className={`text-[11px] font-semibold ${d.priority > 0 ? "text-volt-300" : "text-ink-400"}`}>{d.priority > 0 ? "HIGH" : "LOW"}</span>}
-                <span className="num text-xs text-ink-300 w-20 text-right">{bytes(d.totalBytes)}</span>
+                <span className="num text-xs text-ink-300 ml-auto md:ml-0 md:w-20 text-right">{bytes(d.totalBytes)}</span>
                 <StateBadge state={d.state} />
                 <IconButton label="Move up" disabled={i === 0} onClick={() => void move(i, -1)}>
                   <ArrowUp size={15} />

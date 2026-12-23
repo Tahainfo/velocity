@@ -90,7 +90,7 @@ export function PlaylistPanel({ list, onOpen }: { list: PlaylistInfo; onOpen: (u
         </label>
         {preset !== "best" && preset !== "audio_only" && <span className="text-ink-400">Videos without this quality use the closest lower one, or their best.</span>}
       </div>
-      <ul className="max-h-[520px] overflow-y-auto border-t border-ink-700/60">
+      <ul className="md:max-h-[520px] overflow-y-auto border-t border-ink-700/60">
         {list.entries.map((e, i) => {
           const title = e.title ?? e.url;
           return (

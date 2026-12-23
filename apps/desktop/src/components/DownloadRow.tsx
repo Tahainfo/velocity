@@ -1,9 +1,10 @@
 import { memo, useState } from "react";
-import { File, FileArchive, FileAudio, FileImage, FileVideo, FolderOpen, Pause, Play, RotateCcw, Square, Trash2, Zap } from "lucide-react";
+import { ExternalLink, File, FileArchive, FileAudio, FileImage, FileVideo, FolderOpen, Pause, Play, RotateCcw, Square, Trash2, Zap } from "lucide-react";
 import { IconButton, Modal, Button, ProgressBar, StateBadge } from "@/components/ui/primitives";
 import { bytes, cn, displayUrl, eta, speed } from "@/lib/format";
 import type { DownloadView } from "@/lib/schemas";
 import { displayName, isRunning, progressOf } from "@/stores/downloads";
+import { isAndroid } from "@/lib/ipc";
 import { api } from "@/services/api";
 import { errorText, useUi } from "@/stores/ui";
 
@@ -29,7 +30,7 @@ export const DownloadRow = memo(function DownloadRow({ d, compact }: { d: Downlo
     f().catch((e) => toast({ kind: "error", title: `Could not ${what}`, body: errorText(e) }));
 
   return (
-    <div className={cn("group grid grid-cols-[40px_1fr_auto] items-center gap-4 px-4 py-3.5 border-b border-ink-700/60 last:border-0 hover:bg-ink-750/40 transition-colors")} data-testid="download-row" data-state={d.state}>
+    <div className={cn("group grid grid-cols-[40px_minmax(0,1fr)] md:grid-cols-[40px_minmax(0,1fr)_auto] items-start md:items-center gap-x-3 gap-y-1 md:gap-4 px-4 py-3.5 border-b border-ink-700/60 last:border-0 hover:bg-ink-750/40 transition-colors")} data-testid="download-row" data-state={d.state}>
       <div className="h-10 w-10 rounded-xl overflow-hidden bg-ink-750 border border-ink-600 grid place-items-center text-ink-300">
         {d.thumbnail ? <img src={d.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Icon size={18} />}
       </div>
@@ -77,7 +78,7 @@ export const DownloadRow = memo(function DownloadRow({ d, compact }: { d: Downlo
         </div>
       </div>
 
-      <div className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100">
+      <div className="col-start-2 md:col-start-3 justify-self-end flex items-center gap-2 md:gap-0.5 opacity-80 group-hover:opacity-100">
         {running && (
           <IconButton label="Pause" onClick={act(() => api.pause(d.id), "pause")}>
             <Pause size={16} />
@@ -101,6 +102,11 @@ export const DownloadRow = memo(function DownloadRow({ d, compact }: { d: Downlo
         {!["completed", "cancelled", "failed"].includes(d.state) && (
           <IconButton label="Cancel" onClick={act(() => api.cancel(d.id), "cancel")}>
             <Square size={15} />
+          </IconButton>
+        )}
+        {isAndroid && d.state === "completed" && (
+          <IconButton label="Open" onClick={act(() => api.openPath(d.id, false), "open the file")}>
+            <ExternalLink size={16} />
           </IconButton>
         )}
         <IconButton label={d.state === "completed" ? "Show in folder" : "Open folder"} onClick={act(() => api.openPath(d.id, true), "open folder")}>

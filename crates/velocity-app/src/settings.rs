@@ -36,10 +36,15 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let dir = std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .map(|h| std::path::PathBuf::from(h).join("Downloads"))
-            .unwrap_or_else(|| std::path::PathBuf::from("Downloads"));
+        let dir = if cfg!(target_os = "android") {
+            // the shared Download folder: visible in every file manager
+            std::path::PathBuf::from("/storage/emulated/0/Download/VELOCITY")
+        } else {
+            std::env::var_os("USERPROFILE")
+                .or_else(|| std::env::var_os("HOME"))
+                .map(|h| std::path::PathBuf::from(h).join("Downloads"))
+                .unwrap_or_else(|| std::path::PathBuf::from("Downloads"))
+        };
         Self {
             download_dir: dir.display().to_string(),
             max_concurrent_downloads: 3,

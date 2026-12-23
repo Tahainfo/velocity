@@ -31,7 +31,7 @@ export function PerformanceView() {
   return (
     <>
       <PageHeader title="Performance" sub="What the engine is doing, measured — not estimated" />
-      <div className="grid grid-cols-4 gap-4 mb-5">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-5">
         {[
           { label: "Throughput", icon: <Zap size={15} />, value: `${mbit(stats?.totalSpeedBps)} Mbit/s`, sub: speed(stats?.totalSpeedBps) },
           { label: "Connections", icon: <Network size={15} />, value: stats?.activeConnections ?? 0, sub: `${stats?.activeDownloads ?? 0} downloads` },
@@ -55,7 +55,7 @@ export function PerformanceView() {
         <p className="text-xs text-ink-400 mt-2">Disk write rate equals this figure: the engine writes every received byte once, with positioned writes and no re-buffering.</p>
       </Panel>
 
-      <div className="grid grid-cols-3 gap-4 mb-5">
+      <div className="grid md:grid-cols-3 gap-4 mb-5">
         <Panel className="p-4">
           <SectionTitle>CPU %</SectionTitle>
           <Mini data={sys} k="cpu" color="#6fa3ff" unit="%" />

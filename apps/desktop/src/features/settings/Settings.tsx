@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, Loader2, Save } from "lucide-react";
 import { PageHeader } from "@/app/App";
 import { Button, Field, Input, Panel, SectionTitle, Select, Switch } from "@/components/ui/primitives";
-import { canPickFolder, pickFolder } from "@/lib/ipc";
+import { canPickFolder, isAndroid, pickFolder } from "@/lib/ipc";
 import { SettingsSchema, type Settings } from "@/lib/schemas";
 import { api } from "@/services/api";
 import { errorText, useUi } from "@/stores/ui";
@@ -66,11 +66,11 @@ export function SettingsView() {
         </Panel>
       )}
 
-      <div className="grid grid-cols-2 gap-5 items-start">
+      <div className="grid md:grid-cols-2 gap-5 items-start">
         <div className="space-y-5">
           <Panel className="px-5 pt-4 pb-1">
             <SectionTitle>General</SectionTitle>
-            <Field label="Download folder" hint="New downloads are saved here unless you pick another folder." htmlFor="downloadDir">
+            <Field label="Download folder" hint={isAndroid ? "Use a folder inside Download or Documents: Android does not let apps save elsewhere." : "New downloads are saved here unless you pick another folder."} htmlFor="downloadDir">
               <Input id="downloadDir" {...register("downloadDir")} className="w-[260px]" />
               {canPickFolder && (
                 <Button
@@ -105,12 +105,17 @@ export function SettingsView() {
 
           <Panel className="px-5 pt-4 pb-1">
             <SectionTitle>Media tools</SectionTitle>
-            <Field label="yt-dlp path" hint="Leave empty to use the bundled copy or the one on PATH." htmlFor="ytdlpPath">
-              <Input id="ytdlpPath" {...register("ytdlpPath", { setValueAs: (v: string) => (v ? v : null) })} placeholder="auto" className="w-[260px]" />
-            </Field>
-            <Field label="FFmpeg path" hint="Used to merge audio/video and remux HLS without re-encoding." htmlFor="ffmpegPath">
-              <Input id="ffmpegPath" {...register("ffmpegPath", { setValueAs: (v: string) => (v ? v : null) })} placeholder="auto" className="w-[260px]" />
-            </Field>
+            {/* Android only runs the tools that come with the app */}
+            {!isAndroid && (
+              <>
+                <Field label="yt-dlp path" hint="Leave empty to use the bundled copy or the one on PATH." htmlFor="ytdlpPath">
+                  <Input id="ytdlpPath" {...register("ytdlpPath", { setValueAs: (v: string) => (v ? v : null) })} placeholder="auto" className="w-[260px]" />
+                </Field>
+                <Field label="FFmpeg path" hint="Used to merge audio/video and remux HLS without re-encoding." htmlFor="ffmpegPath">
+                  <Input id="ffmpegPath" {...register("ffmpegPath", { setValueAs: (v: string) => (v ? v : null) })} placeholder="auto" className="w-[260px]" />
+                </Field>
+              </>
+            )}
             <Field label="Concurrent fragments" hint="Parallel fragment downloads for HLS / DASH streams." htmlFor="concurrentFragments">
               {num("concurrentFragments", 1, 16)}
             </Field>

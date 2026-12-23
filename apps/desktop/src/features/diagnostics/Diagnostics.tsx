@@ -61,7 +61,7 @@ export function Diagnostics() {
           </>
         }
       />
-      <div className="grid grid-cols-2 gap-5 mb-5 items-start">
+      <div className="grid md:grid-cols-2 gap-5 mb-5 items-start">
         <Panel className="p-5">
           <SectionTitle>Application</SectionTitle>
           <Row k="App version" v={s("appVersion")} />

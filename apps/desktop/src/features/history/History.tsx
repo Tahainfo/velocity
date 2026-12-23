@@ -25,7 +25,7 @@ export function HistoryView() {
   return (
     <>
       <PageHeader title="History" sub="Finished and failed transfers" actions={<Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Filter…" className="w-64 h-9" aria-label="Filter history" />} />
-      <Panel className="overflow-hidden">
+      <Panel className="overflow-x-auto">
         {q.isLoading ? (
           <p className="p-6 text-sm text-ink-400">Loading…</p>
         ) : rows.length === 0 ? (
@@ -34,11 +34,11 @@ export function HistoryView() {
           <table className="w-full text-sm num">
             <thead className="text-[11px] uppercase tracking-wider text-ink-400 bg-ink-800">
               <tr>
-                <th className="text-left font-medium px-5 py-2.5">File</th>
+                <th className="text-left font-medium px-4 md:px-5 py-2.5">File</th>
                 <th className="text-left font-medium py-2.5">Status</th>
                 <th className="text-right font-medium py-2.5">Size</th>
-                <th className="text-right font-medium py-2.5">Avg speed</th>
-                <th className="text-right font-medium py-2.5">When</th>
+                <th className="hidden md:table-cell text-right font-medium py-2.5">Avg speed</th>
+                <th className="hidden md:table-cell text-right font-medium py-2.5">When</th>
                 <th className="py-2.5 pr-4" />
               </tr>
             </thead>
@@ -47,7 +47,7 @@ export function HistoryView() {
                 const live = h.downloadId ? byId[h.downloadId] : undefined;
                 return (
                   <tr key={h.id} className="border-t border-ink-700/60 hover:bg-ink-750/40" data-testid="history-row">
-                    <td className="px-5 py-2.5 max-w-[420px]">
+                    <td className="px-4 md:px-5 py-2.5 max-w-[34vw] md:max-w-[420px]">
                       <p className="truncate font-medium">{basename(h.finalPath) || displayUrl(h.url)}</p>
                       <p className="truncate text-xs text-ink-400" title={h.finalPath ?? undefined}>
                         {h.error ?? h.finalPath ?? displayUrl(h.url)}
@@ -57,9 +57,9 @@ export function HistoryView() {
                       <StateBadge state={h.state} />
                     </td>
                     <td className="py-2.5 text-right text-ink-200">{bytes(h.bytes)}</td>
-                    <td className="py-2.5 text-right text-ink-300">{h.avgBps ? speed(h.avgBps) : "—"}</td>
-                    <td className="py-2.5 text-right text-ink-300">{when(h.finishedAtMs)}</td>
-                    <td className="py-2.5 pr-3 text-right whitespace-nowrap">
+                    <td className="hidden md:table-cell py-2.5 text-right text-ink-300">{h.avgBps ? speed(h.avgBps) : "—"}</td>
+                    <td className="hidden md:table-cell py-2.5 text-right text-ink-300">{when(h.finishedAtMs)}</td>
+                    <td className="py-2.5 pr-1 md:pr-3 text-right md:whitespace-nowrap">
                       {h.state === "completed" && live && (
                         <IconButton label="Show in folder" onClick={() => api.openPath(live.id, true).catch(fail("open"))}>
                           <HistoryIcon size={15} />

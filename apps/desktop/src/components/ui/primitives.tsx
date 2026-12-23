@@ -18,7 +18,7 @@ const variants: Record<Variant, string> = {
 const sizes: Record<Size, string> = {
   sm: "h-8 px-3 text-[13px] gap-1.5 rounded-lg",
   md: "h-10 px-4 text-sm gap-2 rounded-[10px]",
-  icon: "h-8 w-8 rounded-lg justify-center",
+  icon: "h-10 w-10 md:h-8 md:w-8 rounded-lg justify-center",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size }>(
@@ -157,7 +157,7 @@ export function Modal({ open, onOpenChange, title, children, footer }: { open: b
           <RDialog.Description asChild>
             <div className="text-sm text-ink-200">{children}</div>
           </RDialog.Description>
-          {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
+          {footer && <div className="mt-5 flex flex-wrap justify-end gap-2">{footer}</div>}
         </RDialog.Content>
       </RDialog.Portal>
     </RDialog.Root>
@@ -177,8 +177,8 @@ export function Empty({ icon, title, body, action }: { icon: ReactNode; title: s
 
 export function Field({ label, hint, children, htmlFor }: { label: string; hint?: string; children: ReactNode; htmlFor?: string }) {
   return (
-    <div className="flex items-start justify-between gap-6 py-4 border-b border-ink-700/70 last:border-0">
-      <div className="min-w-0">
+    <div className="flex flex-wrap md:flex-nowrap items-start justify-between gap-x-4 md:gap-x-6 gap-y-3 py-4 border-b border-ink-700/70 last:border-0">
+      <div className="min-w-0 flex-1 basis-[52%] md:basis-auto">
         <label htmlFor={htmlFor} className="text-sm font-medium text-ink-100">
           {label}
         </label>

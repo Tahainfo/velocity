@@ -12,3 +12,4 @@ apps/desktop/src-tauri/binaries/*
 /validation
 apps/desktop/test-results
 apps/desktop/tsconfig.tsbuildinfo
+/apps/desktop/android-results

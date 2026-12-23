@@ -1,0 +1,318 @@
+// Drives the real app on an Android emulator or device (debug build: its page
+// can be inspected). Run from apps/desktop, see .github/workflows/android.yml.
+//   node ../../tools/android/emulator-test.mjs <app.apk> <static folder> <bench server port>
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+const { _android } = createRequire(path.join(process.cwd(), "package.json"))("@playwright/test");
+
+const [apk, staticDir, port] = process.argv.slice(2);
+const PKG = "com.velocity.downloader";
+const DIR = "/storage/emulated/0/Download/VELOCITY";
+const SRV = `http://10.0.2.2:${port}`; // the computer that runs the emulator
+const HOST = `http://127.0.0.1:${port}`;
+const OUT = path.resolve("android-results");
+fs.mkdirSync(OUT, { recursive: true });
+
+const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 1 << 28 });
+const sh = (c) => adb("shell", c);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+const q = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+let shots = 0;
+const shot = (n) => fs.writeFileSync(path.join(OUT, `${String(++shots).padStart(2, "0")}-${n}.png`), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 28 }));
+const until = async (what, f, ms = 60_000) => {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    try {
+      const v = await f();
+      if (v) return v;
+    } catch (e) {
+      last = e;
+    }
+    await sleep(500);
+  }
+  throw new Error(`timeout: ${what}${last ? ` (${last.message})` : ""}`);
+};
+
+const results = [];
+let failed = 0;
+async function step(name, f, { informative = false } = {}) {
+  const t = Date.now();
+  try {
+    const note = (await f()) ?? "";
+    results.push(`PASS  ${name}  ${note}  [${((Date.now() - t) / 1000).toFixed(1)} s]`);
+  } catch (e) {
+    if (!informative) failed++;
+    results.push(`${informative ? "INFO" : "FAIL"}  ${name}: ${e.message.slice(0, 600)}`);
+    try {
+      shot("problem");
+    } catch {}
+  }
+  console.log(results.at(-1));
+}
+
+const [device] = await _android.devices();
+let page;
+async function attach() {
+  // a new page object each time: the app may have been restarted
+  const view = await device.webView({ pkg: PKG }, { timeout: 60_000 });
+  page = await view.page();
+  await page.waitForSelector("h1", { timeout: 60_000 });
+}
+const call = (cmd, args = {}) => page.evaluate(([cmd, args]) => window.__TAURI_INTERNALS__.invoke("velocity", { cmd, args }), [cmd, args]);
+const find = async (test) => (await call("list_downloads")).find(test);
+const done = (test, ms) =>
+  until(
+    "download to complete",
+    async () => {
+      const d = await find(test);
+      if (d?.state === "failed") throw Object.assign(new Error(`download failed: ${d.error}`), { fatal: true });
+      return d?.state === "completed" && d;
+    },
+    ms,
+  );
+function pull(p) {
+  const local = path.join(OUT, "pulled" + path.extname(p));
+  adb("pull", p, local);
+  return local;
+}
+const streams = (f) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", f], { encoding: "utf8" }));
+const launch = () => sh(`am start -W -n ${PKG}/.MainActivity`);
+const share = (text) => sh(`am start -W -a android.intent.action.SEND -t text/plain -n ${PKG}/.MainActivity --es android.intent.extra.TEXT ${q(text)}`);
+const pid = () => sh(`pidof ${PKG} || true`).trim();
+const service = () => /isForeground=true/.test(sh(`dumpsys activity services ${PKG}/.DownloadService`));
+
+const sdk = Number(sh("getprop ro.build.version.sdk"));
+console.log(`Android ${sh("getprop ro.build.version.release").trim()} (API ${sdk}), ${sh("getprop ro.product.cpu.abi").trim()}`);
+adb("install", "-r", ...(sdk >= 30 ? [] : []), apk);
+if (sdk <= 29) for (const p of ["WRITE", "READ"]) sh(`pm grant ${PKG} android.permission.${p}_EXTERNAL_STORAGE`);
+if (sdk >= 33) sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
+adb("logcat", "-c");
+
+await step("app starts and shows its home screen", async () => {
+  const t = launch().match(/TotalTime: (\d+)/)?.[1];
+  await attach();
+  const i = await call("app_info");
+  if (i.platform !== "android") throw new Error(JSON.stringify(i));
+  shot("home");
+  return `version ${i.version}, activity shown after ${t} ms`;
+});
+
+await step("bundled yt-dlp and FFmpeg run", async () => {
+  const d = await call("diagnostics");
+  if (!d.ytdlp.version || !d.ffmpeg.version) throw new Error(JSON.stringify([d.ytdlp, d.ffmpeg]));
+  const log = (await call("recent_logs", { lines: 50 })).lines.find((l) => l.includes("tools ready"));
+  return `yt-dlp ${d.ytdlp.version}, ${d.ffmpeg.version.slice(0, 30)}, unpacked: ${log?.match(/ms=\d+/)}`;
+});
+
+await step("local addresses are refused by default", async () => {
+  const e = await call("inspect_url", { url: `${SRV}/file/10` }).then(() => null, (e) => e);
+  if (!e) throw new Error("not refused");
+  return JSON.stringify(e).slice(0, 80);
+});
+await call("save_settings", { settings: { ...(await call("get_settings")), allowPrivateNetwork: true } });
+
+await step("file download typed into the app, over several connections, is intact", async () => {
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: "Downloads" }).click();
+  await page.getByLabel("URL", { exact: true }).fill(`${SRV}/file/30000000?seed=5&pool=a&pool_rate=6000000`);
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await sleep(2500);
+  const live = (await find((d) => d.url.includes("seed=5")))?.live;
+  shot("downloading");
+  const d = await done((d) => d.url.includes("seed=5"));
+  if (!d.finalPath.startsWith(DIR)) throw new Error(d.finalPath);
+  const want = sha(Buffer.from(await (await fetch(`${HOST}/file/30000000?seed=5`)).arrayBuffer()));
+  if (sha(fs.readFileSync(pull(d.finalPath))) !== want) throw new Error("content differs");
+  return `30 MB, sha256 equal, ${live?.activeConnections} connections while running`;
+});
+
+await step("download goes on in the background", async () => {
+  await call("add_download", { url: `${SRV}/file/60000000?seed=6&pool=b&pool_rate=1500000` });
+  await until("service", service, 10_000);
+  sh("input keyevent KEYCODE_HOME");
+  sh("cmd statusbar expand-notifications");
+  await sleep(2500);
+  shot("notification");
+  sh("cmd statusbar collapse");
+  sh("input keyevent KEYCODE_SLEEP");
+  await sleep(45_000);
+  if (!service()) throw new Error("service stopped too early");
+  const size = Number(sh(`ls -ln ${DIR} | awk '{s+=$5} END {print s}'`));
+  sh("input keyevent KEYCODE_WAKEUP");
+  sh("wm dismiss-keyguard");
+  launch();
+  await attach();
+  const d = await done((d) => d.url.includes("seed=6"));
+  const want = sha(Buffer.from(await (await fetch(`${HOST}/file/60000000?seed=6`)).arrayBuffer()));
+  if (sha(fs.readFileSync(pull(d.finalPath))) !== want) throw new Error("content differs");
+  await until("service to stop", () => !service(), 10_000);
+  return `60 MB with the screen off, sha256 equal; service stopped afterwards (${size})`;
+});
+
+await step("download survives swiping the app away; the app opens again", async () => {
+  await call("add_download", { url: `${SRV}/file/40000000?seed=7&pool=c&pool_rate=2000000` });
+  await until("service", service, 10_000);
+  const before = pid();
+  const task = sh(`dumpsys activity activities`).match(new RegExp(`Task\\{[^}]*#(\\d+)[^}]*${PKG.replaceAll(".", "\\.")}`))?.[1];
+  sh("input keyevent KEYCODE_HOME");
+  sh(`am stack remove ${task} || cmd activity task remove ${task} || true`);
+  await sleep(6000);
+  const after = pid();
+  launch();
+  await attach();
+  shot("reopened");
+  const d = await until("the download", () => find((d) => d.url.includes("seed=7")));
+  if (["paused", "queued"].includes(d.state)) await call("resume", { id: d.id });
+  const e = await done((d) => d.url.includes("seed=7"));
+  const want = sha(Buffer.from(await (await fetch(`${HOST}/file/40000000?seed=7`)).arrayBuffer()));
+  if (sha(fs.readFileSync(pull(e.finalPath))) !== want) throw new Error("content differs");
+  return `task ${task}, process ${before} -> ${after || "gone"}, state on reopening: ${d.state}`;
+});
+
+await step("pause and resume", async () => {
+  const d = await call("add_download", { url: `${SRV}/file/20000000?seed=8&pool=d&pool_rate=3000000` });
+  await sleep(2500);
+  await call("pause", { id: d.id });
+  const p = await until("paused", async () => { const x = await find((x) => x.id === d.id); return x.state === "paused" && x; });
+  await call("resume", { id: d.id });
+  await done((x) => x.id === d.id);
+  return `paused at ${p.downloadedBytes} bytes`;
+});
+
+const addVideo = async (url, preset = "best") => {
+  const info = await call("media_probe", { url });
+  if (info.kind !== "video") throw new Error(`not a video: ${info.kind}`);
+  return [info, await call("add_media_download", { url, preset, title: info.title, thumbnail: info.thumbnail, formatId: null, formatHasAudio: true, info: {} })];
+};
+
+await step("separate video and audio (DASH) are merged by FFmpeg", async () => {
+  const [, d] = await addVideo(`${SRV}/static/dash/manifest.mpd`);
+  const e = await done((x) => x.id === d.id, 120_000);
+  const p = streams(pull(e.finalPath));
+  const kinds = p.streams.map((s) => s.codec_type).sort().join();
+  if (kinds !== "audio,video") throw new Error(kinds);
+  return `${path.basename(e.finalPath)}, ${p.format.duration} s`;
+});
+
+await step("video with Arabic and special characters in its title", async () => {
+  const [i, d] = await addVideo(`${SRV}/static/page.html`);
+  const e = await done((x) => x.id === d.id, 120_000);
+  streams(pull(e.finalPath));
+  return `${i.title} -> ${path.basename(e.finalPath)}`;
+});
+
+await step("sound only (MP3/M4A) from a video", async () => {
+  const [, d] = await addVideo(`${SRV}/static/clip.mp4`, "audio_only");
+  const e = await done((x) => x.id === d.id, 120_000);
+  const p = streams(pull(e.finalPath));
+  if (p.streams.some((s) => s.codec_type === "video")) throw new Error("still has video");
+  return path.basename(e.finalPath);
+});
+
+await step("completed video opens in another app", async () => {
+  const d = await find((x) => x.finalPath?.includes("dash") || x.url.includes("manifest.mpd"));
+  await call("open_path", { id: d.id, reveal: false });
+  await sleep(4000);
+  const top = sh("dumpsys activity activities").match(/(?:topResumedActivity|mResumedActivity)[^\n]*/)?.[0] ?? "";
+  shot("opened");
+  sh("input keyevent KEYCODE_HOME");
+  launch();
+  await attach();
+  if (top.includes(PKG)) throw new Error(`still in VELOCITY: ${top}`);
+  return top.match(/ (\S+\/\S+)/)?.[1] ?? top;
+});
+
+await step("finished files are in Android's media library", async () => {
+  const r = await until("media library", () => {
+    const t = sh(`content query --uri content://media/external/video/media --projection _data`);
+    return t.includes("Download/VELOCITY") && t;
+  }, 20_000);
+  return `${r.split("\n").filter((l) => l.includes("VELOCITY")).length} videos listed`;
+});
+
+await step("link shared by another app, VELOCITY open", async () => {
+  share(`Look at this ${SRV}/file/2000000?seed=9 nice`);
+  await done((d) => d.url.includes("seed=9"));
+});
+
+await step("link shared by another app, VELOCITY closed", async () => {
+  sh(`am force-stop ${PKG}`);
+  share(`${SRV}/file/2000000?seed=10`);
+  await attach();
+  await done((d) => d.url.includes("seed=10"));
+  // taken once: opening the app again must not add it a second time
+  sh("input keyevent KEYCODE_HOME");
+  launch();
+  await sleep(2000);
+  const n = (await call("list_downloads")).filter((d) => d.url.includes("seed=10")).length;
+  if (n !== 1) throw new Error(`added ${n} times`);
+});
+
+await step("back returns to the last screen, then leaves the app running", async () => {
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: "History" }).click();
+  await sleep(700);
+  shot("history");
+  sh("input keyevent KEYCODE_BACK");
+  await until("previous screen", async () => (await page.locator("h1").textContent()) !== "History", 5000);
+  for (let i = 0; i < 8 && sh("dumpsys activity activities").match(/(?:topResumedActivity|mResumedActivity)[^\n]*/)?.[0].includes(PKG); i++) {
+    sh("input keyevent KEYCODE_BACK");
+    await sleep(1200);
+  }
+  if (!pid()) throw new Error("process ended");
+  launch();
+  await attach();
+});
+
+await step("other screens", async () => {
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
+  await tabs.getByRole("button", { name: "Downloads" }).click();
+  await sleep(600);
+  shot("downloads");
+  for (const s of ["Settings", "Diagnostics"]) {
+    await tabs.getByRole("button", { name: "More" }).click();
+    await tabs.getByRole("button", { name: s }).click();
+    await sleep(1500);
+    shot(s.toLowerCase());
+  }
+});
+
+await step("real website: Wikimedia Commons video", async () => {
+  const url = "https://commons.wikimedia.org/wiki/File:What_is_Creative_Commons%3F.webm";
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: "Video" }).click();
+  await page.getByLabel("Video URL").fill(url);
+  await page.getByRole("button", { name: "Inspect" }).click();
+  await page.getByTestId("media-title").waitFor({ timeout: 90_000 });
+  await sleep(1500);
+  shot("video");
+  await page.getByRole("radio", { name: "480p" }).click();
+  await page.getByTestId("media-download").click();
+  const d = await done((d) => d.url === url, 240_000);
+  const p = streams(pull(d.finalPath));
+  return `${path.basename(d.finalPath)}, ${(p.format.size / 1e6).toFixed(1)} MB, ${p.format.duration} s`;
+}, { informative: true });
+
+await step("real website: YouTube", async () => {
+  const [i, d] = await addVideo("https://www.youtube.com/watch?v=aqz-KE-bpKQ", "p480");
+  await done((x) => x.id === d.id, 300_000);
+  return i.title;
+}, { informative: true });
+
+await step("no crash in the system log", async () => {
+  const log = adb("logcat", "-d");
+  fs.writeFileSync(path.join(OUT, "logcat.txt"), log);
+  const bad = log.split("\n").filter((l) => /FATAL EXCEPTION|Fatal signal|ANR in com\.velocity/.test(l));
+  if (bad.length) throw new Error(bad.slice(0, 5).join(" | "));
+});
+
+try {
+  fs.writeFileSync(path.join(OUT, "velocity.log"), (await call("recent_logs", { lines: 400 })).lines.join("\n"));
+} catch {}
+fs.rmSync(path.join(OUT, "pulled.bin"), { force: true });
+fs.writeFileSync(path.join(OUT, "results.txt"), results.join("\n") + "\n");
+console.log(`\n${results.join("\n")}\n\n${failed ? `${failed} FAILED` : "all required checks passed"}`);
+await device.close();
+process.exit(failed ? 1 : 0);

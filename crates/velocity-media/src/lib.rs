@@ -6,7 +6,21 @@ pub mod hls;
 pub use ffmpeg::{Ffmpeg, MediaProbe};
 pub use hls::{HlsDownloader, HlsError, HlsProgress};
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+static TOOL_ENV: RwLock<Vec<(OsString, OsString)>> = RwLock::new(Vec::new());
+
+/// Environment for yt-dlp and FFmpeg processes. Android needs it: the tools
+/// there load their libraries from the app's private folder.
+pub fn set_tool_env(vars: Vec<(OsString, OsString)>) {
+    *TOOL_ENV.write().unwrap() = vars;
+}
+
+pub fn apply_tool_env(cmd: &mut tokio::process::Command) {
+    cmd.envs(TOOL_ENV.read().unwrap().iter().cloned());
+}
 
 fn exe_name(base: &str) -> String {
     if cfg!(windows) {

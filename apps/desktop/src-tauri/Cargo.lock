@@ -4479,6 +4479,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "velocity-app",
+ "velocity-media",
 ]
 
 [[package]]

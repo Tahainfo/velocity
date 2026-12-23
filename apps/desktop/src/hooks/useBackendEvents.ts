@@ -1,11 +1,36 @@
 import { useEffect } from "react";
 import { z } from "zod";
-import { onEvent } from "@/lib/ipc";
+import { canReceiveShares, onEvent } from "@/lib/ipc";
+import { addAny } from "@/services/addUrl";
 import { DownloadViewSchema, ProgressEventSchema } from "@/lib/schemas";
 import { api } from "@/services/api";
 import { useDownloads } from "@/stores/downloads";
 import { errorText, useUi } from "@/stores/ui";
 import { useQueryClient } from "@tanstack/react-query";
+
+/** Android: links that other apps share with VELOCITY. */
+export function useSharedLinks() {
+  useEffect(() => {
+    if (!canReceiveShares) return;
+    const take = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const url = await api.takeSharedUrl();
+        if (url) await addAny(url);
+      } catch (e) {
+        useUi.getState().toast({ kind: "error", title: "Could not add the shared link", body: errorText(e) });
+      }
+    };
+    void take();
+    document.addEventListener("visibilitychange", take);
+    // a share can also arrive while the app is already on screen
+    window.addEventListener("focus", take);
+    return () => {
+      document.removeEventListener("visibilitychange", take);
+      window.removeEventListener("focus", take);
+    };
+  }, []);
+}
 
 /** Load the list once, then keep it live from backend events. */
 export function useBackendEvents() {

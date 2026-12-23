@@ -166,7 +166,7 @@ export function Extractor() {
       )}
 
       {info && (
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-5 items-start">
+        <div className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-5 items-start">
           <Panel className="overflow-hidden">
             <div className="aspect-video bg-ink-950 grid place-items-center">
               {info.thumbnail ? <img src={info.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Clapperboard className="text-ink-500" size={36} />}
@@ -220,7 +220,7 @@ export function Extractor() {
               <div className="px-5 pt-4">
                 <SectionTitle>All formats ({formats.length})</SectionTitle>
               </div>
-              <div className="max-h-[380px] overflow-y-auto">
+              <div className="max-h-[380px] overflow-auto">
                 <table className="w-full text-sm num">
                   <thead className="text-[11px] uppercase tracking-wider text-ink-400 sticky top-0 bg-ink-800">
                     <tr>

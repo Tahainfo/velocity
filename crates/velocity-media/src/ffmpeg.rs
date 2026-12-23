@@ -49,6 +49,7 @@ pub struct Ffmpeg {
 
 fn cmd(exe: &Path) -> Command {
     let mut c = Command::new(exe);
+    crate::apply_tool_env(&mut c);
     c.kill_on_drop(true)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

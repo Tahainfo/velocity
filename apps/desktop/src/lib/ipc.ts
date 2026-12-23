@@ -126,4 +126,6 @@ export async function pickFolder(defaultPath?: string): Promise<string | null> {
   return typeof r === "string" ? r : null;
 }
 
-export const canPickFolder = isTauri;
+export const isAndroid = /Android/i.test(navigator.userAgent);
+export const canPickFolder = isTauri && !isAndroid;
+export const canReceiveShares = isTauri && isAndroid;

@@ -22,12 +22,26 @@ interface UiState {
 
 let next = 1;
 
-export const useUi = create<UiState>((set) => ({
+/** Each screen is a history entry, so Android's back gesture returns to the last one. */
+function remember(from: Route, to: Route) {
+  if (from !== to) window.history.pushState({ route: to }, "");
+}
+window.addEventListener("popstate", (e) => {
+  useUi.setState({ route: (e.state as { route?: Route } | null)?.route ?? "dashboard" });
+});
+
+export const useUi = create<UiState>((set, get) => ({
   route: "dashboard",
   extractorUrl: "",
   toasts: [],
-  go: (route) => set({ route }),
-  openExtractor: (url) => set({ route: "extractor", extractorUrl: url }),
+  go: (route) => {
+    remember(get().route, route);
+    set({ route });
+  },
+  openExtractor: (url) => {
+    remember(get().route, "extractor");
+    set({ route: "extractor", extractorUrl: url });
+  },
   toast: (t) => {
     const id = next++;
     set((s) => ({ toasts: [...s.toasts.slice(-3), { ...t, id }] }));

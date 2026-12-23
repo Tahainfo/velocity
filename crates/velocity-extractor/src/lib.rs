@@ -609,12 +609,27 @@ impl YtDlp {
     }
 
     fn base_cmd(&self) -> Command {
-        let mut c = Command::new(&self.exe);
+        // On Android yt-dlp is a Python program next to its own interpreter.
+        let beside = |name: &str| self.exe.with_file_name(name);
+        let python = beside("velocity-python");
+        let mut c = if python.is_file() {
+            let mut c = Command::new(python);
+            c.arg(&self.exe);
+            c
+        } else {
+            Command::new(&self.exe)
+        };
+        velocity_media::apply_tool_env(&mut c);
         c.kill_on_drop(true)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .args(["--ignore-config", "--no-warnings", "--color", "never"]);
+        let qjs = beside("velocity-qjs");
+        if qjs.is_file() {
+            c.arg("--js-runtimes")
+                .arg(format!("quickjs:{}", qjs.display()));
+        }
         #[cfg(windows)]
         {
             // CREATE_NO_WINDOW: no console flashing up from the GUI app

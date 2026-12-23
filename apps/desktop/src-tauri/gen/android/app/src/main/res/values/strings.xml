@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">VELOCITY</string>
+    <string name="main_activity_title">VELOCITY</string>
+    <string name="downloads_channel">Downloads in progress</string>
+</resources>

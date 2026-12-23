@@ -5,6 +5,7 @@ import { AddUrlBar } from "@/components/AddUrlBar";
 import { DownloadRow } from "@/components/DownloadRow";
 import { SpeedChart } from "@/components/SpeedChart";
 import { Button, Empty, Panel, SectionTitle } from "@/components/ui/primitives";
+import { isAndroid } from "@/lib/ipc";
 import { bytes, mbit, speed } from "@/lib/format";
 import { useDownloads } from "@/stores/downloads";
 import { useUi } from "@/stores/ui";
@@ -16,7 +17,7 @@ function Stat({ label, value, sub, icon, accent }: { label: string; value: React
         <p className="text-[11px] uppercase tracking-[0.1em] text-ink-400">{label}</p>
         <span className={accent ? "text-volt-400" : "text-ink-400"}>{icon}</span>
       </div>
-      <p className="num text-[26px] font-semibold mt-2 leading-none">{value}</p>
+      <p className="num text-xl md:text-[26px] font-semibold mt-2 leading-none">{value}</p>
       {sub && <p className="num text-xs text-ink-400 mt-1.5">{sub}</p>}
     </Panel>
   );
@@ -36,10 +37,10 @@ export function Dashboard() {
     <>
       <PageHeader title="Dashboard" sub="Live engine overview" />
       <Panel className="p-4 mb-5">
-        <AddUrlBar autoFocus />
+        <AddUrlBar autoFocus={!isAndroid} />
       </Panel>
 
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4 mb-5">
         <Stat label="Download speed" accent icon={<Zap size={16} />} value={speed(stats?.totalSpeedBps)} sub={`${mbit(stats?.totalSpeedBps)} Mbit/s · peak ${mbit(peak)} Mbit/s`} />
         <Stat label="Active" icon={<ArrowDownToLine size={16} />} value={stats?.activeDownloads ?? 0} sub={`${stats?.activeConnections ?? 0} connections · ${stats?.queued ?? 0} queued`} />
         <Stat label="Completed" icon={<CheckCircle2 size={16} />} value={stats?.completed ?? 0} sub={`${stats?.failed ?? 0} failed`} />

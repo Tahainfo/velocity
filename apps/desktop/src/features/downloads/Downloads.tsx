@@ -70,14 +70,14 @@ export function Downloads() {
       <Panel className="p-4 mb-4">
         <AddUrlBar />
       </Panel>
-      <div className="flex gap-1 mb-3" role="tablist">
+      <div className="flex gap-1 mb-3 overflow-x-auto" role="tablist">
         {FILTERS.map((f) => (
           <button
             key={f}
             role="tab"
             aria-selected={filter === f}
             onClick={() => setFilter(f)}
-            className={cn("h-8 px-3 rounded-lg text-[13px] capitalize transition-colors", filter === f ? "bg-ink-750 text-ink-100 border border-ink-600" : "text-ink-300 hover:text-ink-100")}
+            className={cn("h-9 md:h-8 px-3 shrink-0 rounded-lg text-[13px] capitalize transition-colors", filter === f ? "bg-ink-750 text-ink-100 border border-ink-600" : "text-ink-300 hover:text-ink-100")}
           >
             {f} <span className="num text-ink-400 ml-1">{counts[f]}</span>
           </button>
