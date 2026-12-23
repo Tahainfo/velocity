@@ -99,5 +99,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME (Get-ChildItem release).FullName --verify-tag --prerelease --title "VELOCITY $env:GITHUB_REF_NAME" --notes-file notes.md
+          $tag = $env:GITHUB_REF_NAME
+          $files = (Get-ChildItem release).FullName
+          # The tag may come from a release already created on github.com.
+          gh release view $tag *> $null
+          if ($LASTEXITCODE) {
+            gh release create $tag $files --verify-tag --prerelease --title "VELOCITY $tag" --notes-file notes.md
+          } else {
+            gh release upload $tag $files --clobber
+            if ($LASTEXITCODE) { throw 'upload failed' }
+            gh release edit $tag --notes-file notes.md
+          }
           if ($LASTEXITCODE) { throw 'publishing failed' }
