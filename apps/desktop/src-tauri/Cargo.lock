@@ -4467,6 +4467,7 @@ dependencies = [
 name = "velocity-desktop"
 version = "0.2.1"
 dependencies = [
+ "jni",
  "serde",
  "serde_json",
  "tauri",

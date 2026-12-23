@@ -59,7 +59,7 @@ async function step(name, f, { informative = false } = {}) {
       launch();
       await attach();
       for (const d of await call("list_downloads")) if (!["completed", "failed", "cancelled"].includes(d.state)) await call("cancel", { id: d.id });
-      console.log((await call("recent_logs", { lines: 25 })).lines.join("\n"));
+      console.log((await call("recent_logs", { lines: 12 })).lines.join("\n"));
     } catch (e2) {
       console.log("recovery:", e2.message);
     }
@@ -87,8 +87,8 @@ function evaluate(expression, ms = 100_000) {
       else yes(d.result.result.value);
     };
     socket.addEventListener("message", on);
-    socket.addEventListener("close", () => no(new Error("page closed")), { once: true });
-    socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
+    socket.onclose = () => no(new Error("page closed"));
+    socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, userGesture: true, awaitPromise: true, returnByValue: true } }));
   });
   return limit(ms, expression.slice(0, 80), answer);
 }
@@ -119,11 +119,13 @@ const click = (name, within = "body") =>
     })()`, 5000), 15_000);
 const tab = (name) => click(name, "nav[aria-label=Tabs]");
 const fill = (label, text) =>
-  evaluate(`(() => {
+  until(`field "${label}"`, () => evaluate(`(() => {
     const i = document.querySelector('input[aria-label=' + ${JSON.stringify(JSON.stringify(label))} + ']');
+    if (!i) return false;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(text)});
     i.dispatchEvent(new Event("input", { bubbles: true }));
-  })()`, 5000);
+    return true;
+  })()`, 5000), 10_000);
 async function call(cmd, args = {}) {
   const r = await evaluate(
     `window.__TAURI_INTERNALS__.invoke("velocity", ${JSON.stringify({ cmd, args })}).then((ok) => ({ ok }), (e) => ({ error: e.code + ": " + (e.message ?? e) }))`,
@@ -224,24 +226,33 @@ await step("download goes on in the background", async () => {
   return `60 MB with the screen off, sha256 equal; service stopped afterwards; ${mid.downloadedBytes} bytes on waking`;
 });
 
-await step("download survives swiping the app away; the app opens again", async () => {
-  await call("add_download", { url: `${SRV}/file/40000000?seed=7&pool=c&pool_rate=2000000` });
+await step("download goes on after swiping the app away; the app opens again", async () => {
+  await call("add_download", { url: `${SRV}/file/40000000?seed=7&pool=c&pool_rate=2500000` });
   await until("service", service, 10_000);
   const before = pid();
   const task = sh(`dumpsys activity activities`).match(new RegExp(`Task\\{[^}]*#(\\d+)[^}]*${PKG.replaceAll(".", "\\.")}`))?.[1];
   sh("input keyevent KEYCODE_HOME");
   sh(`am stack remove ${task} || cmd activity task remove ${task} || true`);
   await sleep(6000);
-  const after = pid();
+  if (pid() !== before) throw new Error(`process ${before} -> ${pid() || "gone"}`);
+  const tasks = sh("dumpsys activity activities");
+  if (new RegExp(`ActivityRecord\\{[^}]*${PKG}/`).test(tasks)) throw new Error("the window is still there: the test did not close it");
+  // finishes without a window; Android shows the result
+  await until("the service to finish", () => !service(), 40_000);
+  const notes = sh("dumpsys notification --noredact");
+  if (!notes.includes("fixture-7-40000000.bin")) throw new Error("no notification about the finished download");
+  sh("cmd statusbar expand-notifications");
+  await sleep(1500);
+  shot("finished-notification");
+  sh("cmd statusbar collapse");
   launch();
   await attach();
   shot("reopened");
-  const d = await until("the download", () => find((d) => d.url.includes("seed=7")));
-  if (["paused", "queued"].includes(d.state)) await call("resume", { id: d.id });
-  const e = await done((d) => d.url.includes("seed=7"));
+  const e = await find((d) => d.url.includes("seed=7"));
+  if (e.state !== "completed") throw new Error(`state ${e.state}`);
   const want = sha(Buffer.from(await (await fetch(`${HOST}/file/40000000?seed=7`)).arrayBuffer()));
   if (sha(fs.readFileSync(pull(e.finalPath))) !== want) throw new Error("content differs");
-  return `task ${task}, process ${before} -> ${after || "gone"}, state on reopening: ${d.state}`;
+  return `40 MB, sha256 equal, finished without a window in the same process (${before})`;
 });
 
 await step("pause and resume", async () => {

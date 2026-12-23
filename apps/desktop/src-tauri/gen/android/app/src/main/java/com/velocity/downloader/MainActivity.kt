@@ -15,6 +15,21 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  override fun onStart() {
+    super.onStart()
+    visible = true
+  }
+
+  override fun onStop() {
+    super.onStop()
+    visible = false
+  }
+
+  companion object {
+    /** While true, the page itself says when a download is complete. */
+    @Volatile var visible = false
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Lowest priority: runs when the page has nothing to go back to. The app
     // goes to the background instead of closing, so downloads are not affected.

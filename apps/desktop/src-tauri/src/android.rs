@@ -3,14 +3,18 @@
 //! downloads, open files and receive links shared by other apps.
 
 use crate::{start_logging, Core};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tauri::{
     plugin::{Builder as PluginBuilder, PluginHandle},
-    AppHandle, Emitter, Manager, Wry,
+    AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, Wry,
 };
-use tauri_plugin_notification::NotificationExt;
 use tokio::sync::watch;
 use velocity_app::{AppCore, AppError, EventSink, EV_CHANGED, EV_NOTIFY};
 
@@ -27,7 +31,7 @@ impl EventSink for AndroidSink {
         if event == EV_NOTIFY {
             let title = payload["title"].as_str().unwrap_or("VELOCITY").to_string();
             let body = payload["body"].as_str().unwrap_or("").to_string();
-            let _ = self.app.notification().builder().title(title).body(body).show();
+            STATUS.lock().unwrap().notices.push(Notice { title, body });
         }
         if event == EV_CHANGED && payload["state"] == "completed" {
             if let Some(p) = payload["finalPath"].as_str() {
@@ -91,36 +95,65 @@ async fn prepare_tools(app: &AppHandle, dir: String) {
     }
 }
 
-/// Keep Android's foreground service in step with the queue. Without it the
-/// system stops the app's work soon after the user leaves it.
+/// What the foreground service shows. The service asks for it every second, so
+/// it also works while the app has no window.
+#[derive(Default, Serialize)]
+struct Status {
+    /// Progress line; empty when nothing is downloading.
+    text: String,
+    /// "Download complete" and similar, each handed over once.
+    notices: Vec<Notice>,
+}
+
+#[derive(Serialize)]
+struct Notice {
+    title: String,
+    body: String,
+}
+
+static STATUS: Mutex<Status> = Mutex::new(Status { text: String::new(), notices: Vec::new() });
+
+/// `DownloadService.poll()` in Kotlin.
+#[no_mangle]
+pub extern "system" fn Java_com_velocity_downloader_DownloadService_poll<'a>(env: jni::JNIEnv<'a>, _this: jni::objects::JObject<'a>) -> jni::objects::JString<'a> {
+    let mut s = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    let json = serde_json::to_string(&*s).unwrap_or_default();
+    s.notices.clear();
+    env.new_string(json).unwrap_or_default()
+}
+
+/// Run Android's foreground service while there is work. Without it the system
+/// stops the app soon after the user leaves it.
 async fn follow_queue(app: AppHandle, core: Arc<AppCore>) {
-    let mut shown: Option<String> = None;
+    let mut started = false;
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let Ok(s) = core.dispatch("stats", Value::Null).await else { continue };
         let (active, queued) = (s["activeDownloads"].as_u64().unwrap_or(0), s["queued"].as_u64().unwrap_or(0));
-        let now = (active + queued > 0).then(|| {
+        let busy = active + queued > 0;
+        STATUS.lock().unwrap().text = if busy {
             let speed = s["totalSpeedBps"].as_f64().unwrap_or(0.0) / 1_048_576.0;
             let waiting = if queued > 0 { format!(", {queued} waiting") } else { String::new() };
             format!("{active} downloading{waiting} · {speed:.1} MB/s")
-        });
-        if now != shown {
-            let args = json!({ "active": now.is_some(), "text": now.clone().unwrap_or_default() });
-            match app.state::<Native>().0.run_mobile_plugin_async::<Value>("service", args).await {
-                Ok(_) => shown = now,
-                // Refused while the app is in the background: tried again until it is allowed.
+        } else {
+            String::new()
+        };
+        if busy && !started {
+            match app.state::<Native>().0.run_mobile_plugin_async::<Value>("startService", ()).await {
+                Ok(_) => started = true,
+                // Android refuses this while the app is in the background: try again.
                 Err(e) => {
                     tracing::warn!(error = %e, "foreground service");
                     tokio::time::sleep(Duration::from_secs(4)).await;
                 }
             }
         }
+        started &= busy; // the service ends by itself when the text is empty
     }
 }
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
         .plugin(
             PluginBuilder::<Wry>::new("velocity-android")
                 .setup(|app, api| {
@@ -156,6 +189,20 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![crate::velocity])
-        .run(tauri::generate_context!())
-        .expect("error while running VELOCITY");
+        .build(tauri::generate_context!())
+        .expect("error while starting VELOCITY")
+        .run(|app, event| match event {
+            // Swiping the app away closes its window. Downloads go on, held by the
+            // foreground service; an idle process is ended by Android when it wants.
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            // Opened again after that: give the new activity its window.
+            RunEvent::ActivityRequested { activity_id, .. } => {
+                let window = &app.config().app.windows[0];
+                let r = WebviewWindowBuilder::from_config(app, window).and_then(|b| b.activity_id(activity_id).build());
+                if let Err(e) = r {
+                    tracing::error!(error = %e, "could not open the window again");
+                }
+            }
+            _ => {}
+        });
 }

@@ -31,9 +31,6 @@ class OpenArgs { lateinit var path: String; var folder: Boolean = false }
 @InvokeArg
 class ScanArgs { lateinit var path: String }
 
-@InvokeArg
-class ServiceArgs { var active: Boolean = false; var text: String = "" }
-
 /** What the Rust side asks of Android. The web page cannot call it. */
 @TauriPlugin
 class VelocityPlugin(private var activity: Activity) : Plugin(activity) {
@@ -55,11 +52,10 @@ class VelocityPlugin(private var activity: Activity) : Plugin(activity) {
   }
 
   @Command
-  fun service(invoke: Invoke) {
-    val a = invoke.parseArgs(ServiceArgs::class.java)
-    if (a.active) askToNotify()
+  fun startService(invoke: Invoke) {
+    askToNotify()
     try {
-      DownloadService.update(context, a.active, a.text)
+      ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
       invoke.resolve()
     } catch (e: Exception) {
       // Android 12+ refuses a start from the background; the download still runs
