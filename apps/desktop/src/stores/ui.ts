@@ -13,9 +13,13 @@ interface UiState {
   route: Route;
   /** URL handed from the quick-add bar to the extractor screen */
   extractorUrl: string;
+  /** Counts the requests, so that the same link can be opened again */
+  extractorRequest: number;
+  /** Android: id of the share that extractorUrl came from */
+  extractorShare?: number;
   toasts: Toast[];
   go: (r: Route) => void;
-  openExtractor: (url: string) => void;
+  openExtractor: (url: string, sharedId?: number) => void;
   toast: (t: Omit<Toast, "id">) => void;
   dismiss: (id: number) => void;
 }
@@ -33,14 +37,15 @@ window.addEventListener("popstate", (e) => {
 export const useUi = create<UiState>((set, get) => ({
   route: "dashboard",
   extractorUrl: "",
+  extractorRequest: 0,
   toasts: [],
   go: (route) => {
     remember(get().route, route);
     set({ route });
   },
-  openExtractor: (url) => {
+  openExtractor: (url, sharedId) => {
     remember(get().route, "extractor");
-    set({ route: "extractor", extractorUrl: url });
+    set((s) => ({ route: "extractor", extractorUrl: url, extractorShare: sharedId, extractorRequest: s.extractorRequest + 1 }));
   },
   toast: (t) => {
     const id = next++;

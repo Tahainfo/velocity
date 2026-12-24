@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tauri::{
@@ -58,23 +58,35 @@ fn call(app: &AppHandle, command: &'static str, args: Value) {
     });
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Shared {
+    id: Option<i32>,
     url: Option<String>,
 }
 
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// `MainActivity.sharedArrived()` in Kotlin. A page that is not ready yet asks
+/// for the link by itself when it starts.
+#[no_mangle]
+pub extern "system" fn Java_com_velocity_downloader_MainActivity_sharedArrived<'a>(_env: jni::JNIEnv<'a>, _this: jni::objects::JObject<'a>) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit("velocity://shared", json!({}));
+    }
+}
+
 /// Commands that Android answers itself, or that must wait for the tools.
-pub async fn before_dispatch(app: &AppHandle, cmd: &str) -> Option<Result<Value, AppError>> {
+pub async fn before_dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Option<Result<Value, AppError>> {
     match cmd {
         "shared_url_done" => {
-            let r = app.state::<Native>().0.run_mobile_plugin_async::<Value>("sharedDone", ()).await;
+            let r = app.state::<Native>().0.run_mobile_plugin_async::<Value>("sharedDone", args.clone()).await;
             Some(r.map(|_| Value::Null).map_err(|e| AppError::new("io", e.to_string())))
         }
         "shared_url" => {
             let r = app.state::<Native>().0.run_mobile_plugin_async::<Shared>("getShared", ()).await;
-            Some(r.map(|s| json!(s.url)).map_err(|e| AppError::new("io", e.to_string())))
+            Some(r.map(|s| if s.url.is_some() { json!(s) } else { Value::Null }).map_err(|e| AppError::new("io", e.to_string())))
         }
-        "media_probe" | "add_media_download" | "add_media_batch" | "diagnostics" => {
+        "media_probe" | "media_warm_up" | "add_media_download" | "add_media_batch" | "diagnostics" => {
             let mut ready = app.state::<ToolsReady>().0.clone();
             let _ = ready.wait_for(|r| *r).await;
             None
@@ -168,6 +180,7 @@ pub fn run() {
         )
         .setup(|app| {
             let handle = app.handle().clone();
+            let _ = APP.set(handle.clone());
             let data_dir = app.path().app_data_dir()?;
             let log = start_logging(&app.path().app_log_dir()?)?;
             let tools = data_dir.join("tools");

@@ -22,7 +22,7 @@ struct Core(Arc<AppCore>);
 #[tauri::command]
 async fn velocity(app: tauri::AppHandle, cmd: String, args: Value, core: State<'_, Core>) -> Result<Value, AppError> {
     #[cfg(target_os = "android")]
-    if let Some(r) = android::before_dispatch(&app, &cmd).await {
+    if let Some(r) = android::before_dispatch(&app, &cmd, &args).await {
         return r;
     }
     #[cfg(desktop)]

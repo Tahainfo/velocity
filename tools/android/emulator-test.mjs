@@ -364,6 +364,72 @@ await step("link shared by another app, VELOCITY closed", async () => {
   if (n !== 1) throw new Error(`added ${n} times`);
 });
 
+// A video link the way YouTube shares it. Google blocks the test machines, so what
+// counts here is that the app opens it at once, whatever state it was in.
+const YT = "https://youtu.be/aqz-KE-bpKQ?si=Abc123";
+const shareVideo = () => sh(`am start -W -a android.intent.action.SEND -t text/plain -f 0x10000000 -n ${PKG}/.MainActivity --es android.intent.extra.TEXT ${q(`Big Buck Bunny ${YT}`)}`);
+const opened = async () => {
+  await attach();
+  await until("the video screen with the link", () =>
+    evaluate(`[...document.querySelectorAll("h1")].map((h) => h.textContent).join() + "|" + document.querySelector('input[aria-label="Video URL"]')?.value === "Video extractor|${YT}"`, 5000), 12_000);
+};
+const settled = () => until("the link to be done", async () => (await call("shared_url")) === null, 100_000);
+
+await step("shared video link, first try: app closed, killed by Android, in the background, on screen", async () => {
+  sh(`am force-stop ${PKG}`);
+  shareVideo();
+  await opened();
+  await settled();
+  sh("input keyevent KEYCODE_HOME");
+  await sleep(2500);
+  sh(`am kill ${PKG}`);
+  await sleep(1500);
+  if (pid()) throw new Error("the process is still there: nothing tested");
+  shareVideo();
+  await opened();
+  await tab("Home");
+  sh("input keyevent KEYCODE_HOME");
+  await sleep(2500);
+  shareVideo();
+  await opened();
+  await tab("Home");
+  shareVideo(); // the same link again, with the app on screen
+  await opened();
+  await settled();
+});
+
+await step("shared link survives the page being loaded again", async () => {
+  sh(`am force-stop ${PKG}`);
+  shareVideo();
+  await attach();
+  if ((await call("shared_url")) === null) throw new Error("the link was already done: nothing tested");
+  await evaluate("location.reload()", 5000).catch(() => {});
+  await sleep(500);
+  await opened();
+  await settled();
+  await evaluate("location.reload()", 5000).catch(() => {});
+  await sleep(2500);
+  await attach();
+  if ((await heading()) !== "Dashboard") throw new Error("a finished share was opened again");
+});
+
+await step("yt-dlp is loaded before it is needed", async () => {
+  const times = [];
+  for (const warm of [false, true]) {
+    if (warm) {
+      await call("media_warm_up");
+      await sleep(4000);
+    }
+    const t = Date.now();
+    await call("media_probe", { url: `${SRV}/static/clip.mp4` });
+    times.push(Date.now() - t);
+  }
+  const log = (await call("recent_logs", { lines: 300 })).lines.filter((l) => l.includes("link checked"));
+  console.log(log.map((l) => l.replace(/^.*link checked/, "link checked")).join("\n"));
+  if (!log.at(-1).includes("was_warm=true")) throw new Error("not used");
+  return `answer after ${times[0]} ms, with preloading ${times[1]} ms`;
+});
+
 await step("back returns to the last screen, then leaves the app running", async () => {
   await tab("History");
   await sleep(700);

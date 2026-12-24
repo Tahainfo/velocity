@@ -125,7 +125,7 @@ async fn inspects_playlists_and_single_videos() {
     let t = Duration::from_secs(60);
 
     let Probe::Playlist(p) = y
-        .inspect(&srv.url("/static/three.xml"), false, t)
+        .inspect(&srv.url("/static/three.xml"), false, None, t)
         .await
         .unwrap()
     else {
@@ -137,7 +137,7 @@ async fn inspects_playlists_and_single_videos() {
     assert_eq!(p.entries[2].url, format!("{clip}?n=3"));
 
     for url in [clip.clone(), srv.url("/static/one.xml")] {
-        let Probe::Video(i) = y.inspect(&url, false, t).await.unwrap() else {
+        let Probe::Video(i) = y.inspect(&url, false, None, t).await.unwrap() else {
             panic!("expected one video for {url}");
         };
         assert!(!i.formats.is_empty(), "{url}");
@@ -198,4 +198,106 @@ async fn titles_in_any_language_are_downloaded() {
     assert!(path.is_file());
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
     assert!(name.starts_with(title), "{name}");
+}
+
+/// A loaded yt-dlp gives the same answer, sooner; one that has died in the
+/// meantime costs only the usual start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn warm_probe_answers_like_a_cold_one() {
+    let Ok(y) = YtDlp::discover(None, None, NetworkPolicy::permissive_local()) else {
+        eprintln!("SKIP: no yt-dlp");
+        return;
+    };
+    let Ok(ff) = Ffmpeg::discover(None) else {
+        eprintln!("SKIP: no ffmpeg");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    ff.generate_test_clip(&root.path().join("clip.mp4"), 2, true, true)
+        .await
+        .unwrap();
+    std::fs::write(
+        root.path().join("page.html"),
+        "<html><head><title>One video</title></head><body><video src=\"clip.mp4\"></video></body></html>",
+    )
+    .unwrap();
+    let srv = velocity_bench_server::spawn_with_root(
+        "127.0.0.1:0".parse().unwrap(),
+        Some(root.path().to_path_buf()),
+    )
+    .await
+    .unwrap();
+    let limit = Duration::from_secs(60);
+    for page in ["/static/clip.mp4", "/static/page.html"] {
+        let url = srv.url(page);
+        let t = std::time::Instant::now();
+        let Ok(Probe::Video(cold)) = y.inspect(&url, false, None, limit).await else {
+            panic!("{page}: cold")
+        };
+        let cold_ms = t.elapsed().as_millis();
+        let warm = y.warm_up().unwrap();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let t = std::time::Instant::now();
+        let Ok(Probe::Video(hot)) = y.inspect(&url, false, Some(warm), limit).await else {
+            panic!("{page}: warm")
+        };
+        eprintln!(
+            "{page}: cold {cold_ms} ms, warm {} ms",
+            t.elapsed().as_millis()
+        );
+        assert_eq!(cold.title, hot.title);
+        assert_eq!(cold.formats.len(), hot.formats.len());
+        assert!(!hot.formats.is_empty());
+    }
+
+    // the same error either way
+    let gone = srv.url("/static/nothing.html");
+    let warm = y.warm_up().unwrap();
+    let a = y
+        .inspect(&gone, false, Some(warm), limit)
+        .await
+        .unwrap_err();
+    let b = y.inspect(&gone, false, None, limit).await.unwrap_err();
+    assert_eq!(a.code(), b.code());
+
+    // a link must stay one line of input
+    let e = y
+        .inspect(&format!("{gone}\nhttp://example.com/"), false, None, limit)
+        .await;
+    assert!(e.is_err());
+}
+
+/// The waiting process can be ended by the system at any time.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dead_warm_probe_is_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("yt-dlp");
+    // ends at once the first time, answers the second time
+    let flag = dir.path().join("second");
+    std::fs::write(
+        &exe,
+        format!(
+            "#!/bin/sh\nif [ ! -e '{f}' ]; then touch '{f}'; exit 137; fi\nread url\necho \"{{\\\"title\\\":\\\"$url\\\",\\\"formats\\\":[]}}\"\n",
+            f = flag.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let y = YtDlp::discover(Some(&exe), None, NetworkPolicy::permissive_local()).unwrap();
+    let warm = y.warm_up().unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let r = y
+        .inspect(
+            "http://127.0.0.1/v",
+            false,
+            Some(warm),
+            Duration::from_secs(10),
+        )
+        .await;
+    let Ok(Probe::Video(v)) = r else {
+        panic!("{:?}", r.err())
+    };
+    assert_eq!(v.title, "http://127.0.0.1/v");
 }

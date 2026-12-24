@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, watch};
 use velocity_core::{DownloadState, ProgressSnapshot, SchedulerDecision, VelocityError};
 use velocity_engine::{ControlHandle, DownloadRequest, Engine, EngineConfig, Target};
 use velocity_extractor::{
-    ExtractError, MediaDownloadRequest, MediaProgress, Probe, QualityPreset, YtDlp,
+    ExtractError, MediaDownloadRequest, MediaProgress, Probe, QualityPreset, WarmProbe, YtDlp,
 };
 use velocity_media::Ffmpeg;
 use velocity_network::{ClientConfig, NetworkPolicy};
@@ -170,8 +170,13 @@ pub struct AppCore {
     cpu_prev: Mutex<Option<(Instant, cpu_time::ProcessTime)>>,
     samples: Mutex<VecDeque<StatSample>>,
     meta: Mutex<HashMap<String, TitleThumb>>,
+    /// yt-dlp, loaded and waiting for the next link
+    warm: Mutex<Option<(Instant, WarmProbe)>>,
     started: Instant,
 }
+
+/// How long a loaded yt-dlp waits (about 40 MB of memory) before it is ended.
+const WARM_FOR: Duration = Duration::from_secs(180);
 
 const SETTINGS_KEY: &str = "settings";
 
@@ -271,6 +276,7 @@ impl AppCore {
             cpu_prev: Mutex::new(None),
             samples: Mutex::new(VecDeque::new()),
             meta: Mutex::new(HashMap::new()),
+            warm: Mutex::new(None),
             started: Instant::now(),
         });
         if settings.auto_resume_on_start {
@@ -419,6 +425,10 @@ impl AppCore {
                         .await?,
                 )?
             }
+            "media_warm_up" => {
+                self.media_warm_up();
+                Value::Null
+            }
             "add_media_download" => self.add_media(&args)?,
             "add_media_batch" => self.add_media_batch(&args)?,
             "stats" => self.stats_json(true),
@@ -499,12 +509,56 @@ impl AppCore {
         }))
     }
 
+    /// Load yt-dlp before it is needed, so that the next link is answered sooner.
+    fn media_warm_up(self: &Arc<Self>) {
+        let mut slot = self.warm.lock().unwrap();
+        if slot
+            .as_ref()
+            .is_some_and(|(t, _)| t.elapsed() < WARM_FOR / 2)
+        {
+            return;
+        }
+        // without yt-dlp the request itself explains what is wrong
+        let Ok(Ok(w)) = self.ytdlp().map(|y| y.warm_up()) else {
+            return;
+        };
+        let at = Instant::now();
+        *slot = Some((at, w));
+        let core = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(WARM_FOR).await;
+            if let Some(core) = core.upgrade() {
+                let mut slot = core.warm.lock().unwrap();
+                if slot.as_ref().is_some_and(|(t, _)| *t == at) {
+                    *slot = None;
+                }
+            }
+        });
+    }
+
     async fn media_probe(&self, url: &str, whole_playlist: bool) -> AppResult<Probe> {
         let y = self.ytdlp()?;
-        match y
-            .inspect(url, whole_playlist, Duration::from_secs(90))
-            .await
-        {
+        let warm = if whole_playlist {
+            None
+        } else {
+            self.warm.lock().unwrap().take()
+        };
+        let (started, was_warm) = (Instant::now(), warm.is_some());
+        let r = y
+            .inspect(
+                url,
+                whole_playlist,
+                warm.map(|(_, w)| w),
+                Duration::from_secs(90),
+            )
+            .await;
+        tracing::info!(
+            ms = started.elapsed().as_millis() as u64,
+            was_warm,
+            ok = r.is_ok(),
+            "link checked"
+        );
+        match r {
             Err(ExtractError::Unsupported) if self.shows_foreign_frame(url).await => {
                 Err(AppError::new(
                     "embedded",

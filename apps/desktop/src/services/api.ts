@@ -66,6 +66,8 @@ export const api = {
   openPath: (id: string, reveal = false) => call("open_path", { id, reveal }, Void),
   openFolder: () => call("open_folder", {}, Void),
   /** Android: the link another app shared with VELOCITY, until sharedUrlDone. */
-  sharedUrl: () => call("shared_url", {}, z.string().nullable()),
-  sharedUrlDone: () => call("shared_url_done", {}, Void),
+  sharedUrl: () => call("shared_url", {}, z.object({ id: z.number(), url: z.string() }).nullable()),
+  sharedUrlDone: (id: number) => call("shared_url_done", { id }, Void),
+  /** Load yt-dlp now, so that the next link is answered sooner. */
+  mediaWarmUp: () => call("media_warm_up", {}, Void),
 };

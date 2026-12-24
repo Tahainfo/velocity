@@ -31,6 +31,9 @@ class OpenArgs { lateinit var path: String; var folder: Boolean = false }
 @InvokeArg
 class ScanArgs { lateinit var path: String }
 
+@InvokeArg
+class SharedDoneArgs { var id: Int = 0 }
+
 /** What the Rust side asks of Android. The web page cannot call it. */
 @TauriPlugin
 class VelocityPlugin(private var activity: Activity) : Plugin(activity) {
@@ -101,33 +104,22 @@ class VelocityPlugin(private var activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
-  /**
-   * The link another app shared. It is kept until [sharedDone]: the page can be
-   * loaded again while the app starts, and the link must not be lost with it.
-   */
+  /** The link another app shared, until [sharedDone]. */
   @Command
   fun getShared(invoke: Invoke) {
-    val intent = activity.intent
-    var url: String? = null
-    if (intent?.action == Intent.ACTION_SEND) {
-      val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
-      url = Regex("https?://\\S+").find(text)?.value
-    }
-    invoke.resolve(JSObject().apply { put("url", url) })
+    val r = JSObject()
+    Shared.current()?.let { (id, url) -> r.put("id", id).put("url", url) }
+    invoke.resolve(r)
   }
 
   @Command
   fun sharedDone(invoke: Invoke) {
-    activity.intent = Intent(Intent.ACTION_MAIN)
+    Shared.done(invoke.parseArgs(SharedDoneArgs::class.java).id)
     invoke.resolve()
   }
 
   /** Android may have closed the first activity while a download kept the app alive. */
   override fun onResume(activity: AppCompatActivity) {
     this.activity = activity
-  }
-
-  override fun onNewIntent(intent: Intent) {
-    activity.intent = intent
   }
 }

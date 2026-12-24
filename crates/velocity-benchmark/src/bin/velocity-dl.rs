@@ -199,7 +199,7 @@ fn ytdlp(policy: NetworkPolicy) -> Result<YtDlp, String> {
 
 async fn probe(a: &Args, policy: NetworkPolicy) -> Result<serde_json::Value, String> {
     let i = match ytdlp(policy)?
-        .inspect(&a.url, false, Duration::from_secs(120))
+        .inspect(&a.url, false, None, Duration::from_secs(120))
         .await
         .map_err(|e| e.to_string())?
     {

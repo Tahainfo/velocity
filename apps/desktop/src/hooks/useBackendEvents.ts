@@ -1,38 +1,41 @@
 import { useEffect } from "react";
 import { z } from "zod";
 import { canReceiveShares, onEvent } from "@/lib/ipc";
-import { addAny } from "@/services/addUrl";
+import { addAny, warmUp } from "@/services/addUrl";
 import { DownloadViewSchema, ProgressEventSchema } from "@/lib/schemas";
 import { api } from "@/services/api";
 import { useDownloads } from "@/stores/downloads";
 import { errorText, useUi } from "@/stores/ui";
 import { useQueryClient } from "@tanstack/react-query";
 
-/** Android: links that other apps share with VELOCITY. */
+/**
+ * Android: links that other apps share with VELOCITY. The system side keeps a
+ * link until it is reported as done, which happens after its video was read (see
+ * the Video screen) or its download was added. If the page is loaded again
+ * before that, it finds the link again.
+ */
 export function useSharedLinks() {
   useEffect(() => {
     if (!canReceiveShares) return;
-    let busy = false;
+    let seen = 0;
     const take = async () => {
-      if (busy || document.visibilityState !== "visible") return;
-      busy = true;
+      if (document.visibilityState !== "visible") return;
+      void warmUp();
       try {
-        const url = await api.sharedUrl();
-        if (url) {
-          // done also after an error: the same link would only fail again
-          await addAny(url).finally(() => api.sharedUrlDone());
-        }
+        const shared = await api.sharedUrl();
+        if (!shared || shared.id === seen) return;
+        seen = shared.id;
+        await addAny(shared.url, shared.id);
       } catch (e) {
         useUi.getState().toast({ kind: "error", title: "Could not add the shared link", body: errorText(e) });
-      } finally {
-        busy = false;
       }
     };
     void take();
+    const arrived = onEvent("velocity://shared", z.unknown(), () => void take());
     document.addEventListener("visibilitychange", take);
-    // a share can also arrive while the app is already on screen
     window.addEventListener("focus", take);
     return () => {
+      void arrived.then((stop) => stop());
       document.removeEventListener("visibilitychange", take);
       window.removeEventListener("focus", take);
     };

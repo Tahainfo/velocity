@@ -1,6 +1,7 @@
 package com.velocity.downloader
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -15,6 +16,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    if (Shared.offer(intent)) sharedArrived()
+  }
+
+  /** Tells the page to ask for the link, see src/android.rs. */
+  private external fun sharedArrived()
+
   override fun onStart() {
     super.onStart()
     visible = true
@@ -38,6 +47,8 @@ class MainActivity : TauriActivity() {
         moveTaskToBack(true)
       }
     })
+    // An activity that Android restores still has its old intent: not a new share.
+    if (savedInstanceState == null) Shared.offer(intent)
     enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
     super.onCreate(savedInstanceState)
 

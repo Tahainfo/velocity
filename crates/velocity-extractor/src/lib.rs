@@ -16,8 +16,8 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::Command,
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::{Child, Command},
     sync::{mpsc, watch},
 };
 use velocity_network::NetworkPolicy;
@@ -591,6 +591,31 @@ async fn cancelled(rx: &mut watch::Receiver<bool>) {
     let _ = rx.wait_for(|c| *c).await;
 }
 
+/// What to ask yt-dlp about a link.
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    /// The video itself, with all its formats.
+    Video,
+    /// A video, or the list of a page that has several.
+    Page,
+    /// The playlist that a video link belongs to.
+    WholePlaylist,
+}
+
+/// A loaded yt-dlp that waits for a link, see [`YtDlp::warm_up`].
+/// It ends when dropped.
+pub struct WarmProbe {
+    child: Child,
+    exe: PathBuf,
+}
+
+impl ExtractError {
+    /// The short route to YouTube may fail where the full one works.
+    fn may_need_full_route(&self) -> bool {
+        matches!(self, Self::Failed(_) | Self::Refused | Self::Unavailable)
+    }
+}
+
 impl YtDlp {
     pub fn discover(
         explicit: Option<&Path>,
@@ -625,11 +650,6 @@ impl YtDlp {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .args(["--ignore-config", "--no-warnings", "--color", "never"]);
-        let qjs = beside("velocity-qjs");
-        if qjs.is_file() {
-            c.arg("--js-runtimes")
-                .arg(format!("quickjs:{}", qjs.display()));
-        }
         #[cfg(windows)]
         {
             // CREATE_NO_WINDOW: no console flashing up from the GUI app
@@ -657,7 +677,7 @@ impl YtDlp {
 
     pub async fn probe(&self, url: &str, timeout: Duration) -> Result<MediaInfo, ExtractError> {
         self.check_url(url)?;
-        parse_info(&self.dump_json(url, &["--no-playlist"], timeout).await?)
+        parse_info(&self.dump_json(url, Scope::Video, None, timeout).await?)
     }
 
     /// Inspect a link that may be one video or a list. Lists are read without
@@ -667,18 +687,16 @@ impl YtDlp {
         &self,
         url: &str,
         whole_playlist: bool,
+        warm: Option<WarmProbe>,
         timeout: Duration,
     ) -> Result<Probe, ExtractError> {
         self.check_url(url)?;
-        let range = format!("1:{}", PLAYLIST_LIMIT + 1);
-        let which = if whole_playlist {
-            "--yes-playlist"
+        let scope = if whole_playlist {
+            Scope::WholePlaylist
         } else {
-            "--no-playlist"
+            Scope::Page
         };
-        let json = self
-            .dump_json(url, &[which, "--flat-playlist", "-I", &range], timeout)
-            .await?;
+        let json = self.dump_json(url, scope, warm, timeout).await?;
         let v: serde_json::Value = serde_json::from_str(&json)
             .map_err(|e| ExtractError::Failed(format!("invalid JSON from yt-dlp: {e}")))?;
         if !is_playlist(&v) {
@@ -699,24 +717,123 @@ impl YtDlp {
         parse_playlist(&v).map(Probe::Playlist)
     }
 
-    async fn dump_json(
-        &self,
-        url: &str,
-        options: &[&str],
-        timeout: Duration,
-    ) -> Result<String, ExtractError> {
+    /// The JavaScript engine that comes with the Android app. yt-dlp needs one
+    /// for some YouTube formats; elsewhere it finds the user's own.
+    fn js_engine(&self) -> Option<PathBuf> {
+        Some(self.exe.with_file_name("velocity-qjs")).filter(|p| p.is_file())
+    }
+
+    fn with_js(&self, c: &mut Command) {
+        if let Some(qjs) = self.js_engine() {
+            c.arg("--js-runtimes")
+                .arg(format!("quickjs:{}", qjs.display()));
+        }
+    }
+
+    /// Start yt-dlp so that it loads and then waits on stdin for a link.
+    fn spawn_probe(&self, scope: Scope, js: bool) -> Result<Child, ExtractError> {
         let mut c = self.base_cmd();
-        c.args(options)
-            .args(["-J", "--skip-download", "--"])
-            .arg(url);
-        let out = tokio::time::timeout(timeout, c.output())
+        if js {
+            self.with_js(&mut c);
+        }
+        c.stdin(Stdio::piped()).arg(match scope {
+            Scope::WholePlaylist => "--yes-playlist",
+            _ => "--no-playlist",
+        });
+        if scope != Scope::Video {
+            c.args(["--flat-playlist", "-I"])
+                .arg(format!("1:{}", PLAYLIST_LIMIT + 1));
+        }
+        c.args(["-J", "--skip-download", "--batch-file", "-"]);
+        c.spawn().map_err(|_| ExtractError::NotInstalled)
+    }
+
+    /// Load yt-dlp ahead of time. Loading takes a good part of the time that a
+    /// short request needs, most of all on phones.
+    pub fn warm_up(&self) -> Result<WarmProbe, ExtractError> {
+        Ok(WarmProbe {
+            child: self.spawn_probe(Scope::Page, false)?,
+            exe: self.exe.clone(),
+        })
+    }
+
+    /// Hand the link to a started process. `Ok(None)`: it ended without a word,
+    /// for example because the system needed its memory.
+    async fn ask(
+        mut child: Child,
+        url: &str,
+        timeout: Duration,
+    ) -> Result<Option<String>, ExtractError> {
+        let run = async {
+            if let Some(mut stdin) = child.stdin.take() {
+                // a process that is already gone shows in its exit status
+                let _ = stdin.write_all(format!("{url}\n").as_bytes()).await;
+            }
+            child.wait_with_output().await
+        };
+        let out = tokio::time::timeout(timeout, run)
             .await
             .map_err(|_| ExtractError::Timeout)?
             .map_err(|_| ExtractError::NotInstalled)?;
-        if !out.status.success() {
-            return Err(classify_stderr(&String::from_utf8_lossy(&out.stderr)));
+        if out.status.success() {
+            return Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()));
         }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if stderr.contains("ERROR") {
+            return Err(classify_stderr(&stderr));
+        }
+        Ok(None)
+    }
+
+    /// Ask yt-dlp about a link and return its JSON.
+    ///
+    /// The first try goes without the bundled JavaScript engine: yt-dlp then
+    /// takes a route to YouTube with fewer requests and no script to run. That
+    /// is enough to show a video. The full route follows if this fails, and is
+    /// always used for the download itself.
+    async fn dump_json(
+        &self,
+        url: &str,
+        scope: Scope,
+        warm: Option<WarmProbe>,
+        timeout: Duration,
+    ) -> Result<String, ExtractError> {
+        let url = url.trim();
+        // the link becomes a line of input
+        if url.contains(|c: char| c.is_control() || c.is_whitespace()) {
+            return Err(ExtractError::Unsupported);
+        }
+        if let Some(w) = warm.filter(|w| scope == Scope::Page && w.exe == self.exe) {
+            match Self::ask(w.child, url, timeout).await {
+                Ok(Some(json)) => return Ok(json),
+                Ok(None) => {}
+                Err(e) if self.js_engine().is_some() && e.may_need_full_route() => {
+                    return self.full_route(url, scope, timeout).await
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let child = self.spawn_probe(scope, false)?;
+        match Self::ask(child, url, timeout).await {
+            Ok(Some(json)) => Ok(json),
+            Err(e) if self.js_engine().is_some() && e.may_need_full_route() => {
+                self.full_route(url, scope, timeout).await
+            }
+            Ok(None) => Err(ExtractError::Failed("it stopped without an answer".into())),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn full_route(
+        &self,
+        url: &str,
+        scope: Scope,
+        timeout: Duration,
+    ) -> Result<String, ExtractError> {
+        let child = self.spawn_probe(scope, true)?;
+        Self::ask(child, url, timeout)
+            .await?
+            .ok_or_else(|| ExtractError::Failed("it stopped without an answer".into()))
     }
 
     /// Run a download. Progress is sent on `progress`; flipping `cancel` to
@@ -730,6 +847,7 @@ impl YtDlp {
         self.check_url(&req.url)?;
         std::fs::create_dir_all(&req.out_dir).map_err(|e| ExtractError::Failed(e.to_string()))?;
         let mut c = self.base_cmd();
+        self.with_js(&mut c);
         // --print implies --quiet; --progress keeps the progress template output
         c.args(["--no-playlist", "--newline", "--progress"])
             .args([

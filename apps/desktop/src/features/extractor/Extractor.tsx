@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, Clapperboard, Download, Loader2, Search, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/app/App";
 import { Button, Empty, Input, Panel, SectionTitle } from "@/components/ui/primitives";
 import { bytes, cn, duration, looksLikeUrl } from "@/lib/format";
 import type { MediaFormat, MediaInfo, PlaylistInfo, QualityPreset } from "@/lib/schemas";
+import { warmUp } from "@/services/addUrl";
 import { api } from "@/services/api";
 import { useDownloads } from "@/stores/downloads";
 import { errorText, useUi } from "@/stores/ui";
@@ -18,8 +19,14 @@ function codec(c: string | null) {
   return c.split(".")[0];
 }
 
+type Probe = Awaited<ReturnType<typeof api.mediaProbe>>;
+
+/** The last answer, so that coming back to this screen does not ask the site again. */
+let last: { url: string; at: number; probe: Probe } | null = null;
+const REUSE_MS = 10 * 60_000;
+
 export function Extractor() {
-  const { extractorUrl, toast, go } = useUi();
+  const { extractorUrl, extractorRequest, extractorShare, toast, go } = useUi();
   const [url, setUrl] = useState(extractorUrl);
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<MediaInfo | null>(null);
@@ -30,33 +37,46 @@ export function Extractor() {
   const [choice, setChoice] = useState<Choice>({ kind: "preset", preset: "best" });
   const [adding, setAdding] = useState(false);
 
-  async function inspect(u = url, whole = false) {
+  /** only the newest request may show its result */
+  const latest = useRef(0);
+
+  async function inspect(u = url, whole = false, reuse = false) {
     if (!looksLikeUrl(u)) return;
+    const request = ++latest.current;
     setBusy(true);
     setError(null);
     setInfo(null);
     setPlaylist(null);
     setInspected(u.trim());
     try {
-      const p = await api.mediaProbe(u.trim(), whole);
+      const known = reuse && last && last.url === u.trim() && Date.now() - last.at < REUSE_MS ? last : null;
+      const p = known?.probe ?? (await api.mediaProbe(u.trim(), whole));
+      if (!known && !whole) last = { url: u.trim(), at: Date.now(), probe: p };
+      if (request !== latest.current) return;
       if (p.kind === "playlist") setPlaylist(p);
       else setInfo(p);
       setChoice({ kind: "preset", preset: "best" });
     } catch (e) {
+      if (request !== latest.current) return;
       const err = e as { code?: string; message?: string };
       setError({ code: err.code ?? "error", message: err.message ?? errorText(e) });
     } finally {
-      setBusy(false);
+      if (request === latest.current) setBusy(false);
+      void warmUp(); // for the next link
     }
   }
 
   useEffect(() => {
     if (extractorUrl) {
       setUrl(extractorUrl);
-      void inspect(extractorUrl);
+      void inspect(extractorUrl, false, true).finally(() => {
+        if (extractorShare !== undefined) void api.sharedUrlDone(extractorShare);
+      });
+    } else {
+      void warmUp();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [extractorUrl]);
+  }, [extractorRequest]);
 
   const formats = useMemo(
     () =>
