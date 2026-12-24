@@ -24,6 +24,7 @@
 //! | `open_range_200=1` | answer `bytes=0-` with a full `200` (still serves other ranges) |
 //! | `require_header=K:V` | 403 unless the request carries header K with value V       |
 //!
+//! `GET /static/<path>?latency_ms=` serves a file of `--static-root`.
 //! `GET /redirect/<n>/<rest>` redirects n times then to `/<rest>`.
 //! `GET /sha256/<bytes>?seed=` returns the expected SHA-256.
 //! `GET /stats` returns JSON counters; `POST /reset` clears them.
@@ -296,7 +297,12 @@ async fn handle(st: Arc<ServerState>, req: Request<hyper::body::Incoming>) -> Re
                 .insert(header::LOCATION, loc.parse().unwrap());
             r
         }
-        ["static", rest @ ..] => serve_static(&st, rest).await,
+        ["static", rest @ ..] => {
+            if let Some(ms) = qnum(&q, "latency_ms") {
+                tokio::time::sleep(Duration::from_millis(ms as u64)).await;
+            }
+            serve_static(&st, rest).await
+        }
         ["file", size] => match size.parse::<u64>() {
             Ok(n) => serve_file(st, &req, &q, n).await,
             Err(_) => full(StatusCode::BAD_REQUEST, "bad size"),

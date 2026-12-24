@@ -162,6 +162,8 @@ pub struct AppCore {
     store: Mutex<Store>,
     settings: RwLock<Settings>,
     running: Mutex<HashMap<String, Running>>,
+    /// Held while queued work is being started, so that nothing starts twice.
+    starting: Mutex<()>,
     sink: Arc<dyn EventSink>,
     data_dir: PathBuf,
     log_path: Option<PathBuf>,
@@ -268,6 +270,7 @@ impl AppCore {
             store: Mutex::new(store),
             settings: RwLock::new(settings.clone()),
             running: Mutex::new(HashMap::new()),
+            starting: Mutex::new(()),
             sink,
             data_dir,
             log_path,
@@ -802,7 +805,10 @@ impl AppCore {
     }
 
     /// Start queued downloads while slots are free (priority, then position).
+    /// Start queued downloads up to the limit. The background tick and `resume`
+    /// may call this at the same time.
     fn pump(self: &Arc<Self>) {
+        let _starting = self.starting.lock().unwrap();
         let max = self.settings().max_concurrent_downloads;
         let active = self.running.lock().unwrap().len();
         if active >= max {

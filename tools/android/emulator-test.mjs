@@ -368,10 +368,10 @@ await step("link shared by another app, VELOCITY closed", async () => {
 // counts here is that the app opens it at once, whatever state it was in.
 const YT = "https://youtu.be/aqz-KE-bpKQ?si=Abc123";
 const shareVideo = () => sh(`am start -W -a android.intent.action.SEND -t text/plain -f 0x10000000 -n ${PKG}/.MainActivity --es android.intent.extra.TEXT ${q(`Big Buck Bunny ${YT}`)}`);
-const opened = async () => {
+const opened = async (url = YT) => {
   await attach();
   await until("the video screen with the link", () =>
-    evaluate(`[...document.querySelectorAll("h1")].map((h) => h.textContent).join() + "|" + document.querySelector('input[aria-label="Video URL"]')?.value === "Video extractor|${YT}"`, 5000), 12_000);
+    evaluate(`[...document.querySelectorAll("h1")].map((h) => h.textContent).join() + "|" + document.querySelector('input[aria-label="Video URL"]')?.value === "Video extractor|${url}"`, 5000), 12_000);
 };
 const settled = () => until("the link to be done", async () => (await call("shared_url")) === null, 100_000);
 
@@ -399,20 +399,17 @@ await step("shared video link, first try: app closed, killed by Android, in the 
 });
 
 await step("shared link survives the page being loaded again", async () => {
-  // Reload only while the link is still being checked, decided inside the page:
-  // the check takes about two seconds and may be over before a command arrives.
-  let reloaded = false;
-  for (let i = 0; i < 5 && !reloaded; i++) {
-    sh(`am force-stop ${PKG}`);
-    shareVideo();
-    await attach();
-    reloaded = await evaluate(
-      `window.__TAURI_INTERNALS__.invoke("velocity", { cmd: "shared_url", args: {} }).then((s) => (s && setTimeout(() => location.reload(), 0), Boolean(s)))`, 5000,
-    ).catch(() => false);
-  }
-  if (!reloaded) throw new Error("the link was always done first: nothing tested");
+  // This server takes 12 s to answer, so the link is certainly still being checked
+  // when the page is loaded again. YouTube's answer may come just before that.
+  const slow = `${SRV}/static/dash/manifest.mpd?latency_ms=12000`;
+  sh(`am force-stop ${PKG}`);
+  share(slow);
+  await opened(slow);
+  if ((await call("shared_url"))?.url !== slow) throw new Error("the link is already done: nothing tested");
+  await evaluate("location.reload()", 5000).catch(() => {});
   await sleep(500);
-  await opened();
+  await opened(slow);
+  if ((await call("shared_url"))?.url !== slow) throw new Error("the link was dropped before it was read");
   await settled();
   await evaluate("location.reload()", 5000).catch(() => {});
   await sleep(2500);

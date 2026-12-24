@@ -399,3 +399,72 @@ async fn media_average_speed_covers_the_whole_download() {
     let avg = done["avgBps"].as_f64().unwrap();
     assert!((50_000.0..500_000.0).contains(&avg), "average {avg} B/s");
 }
+
+/// The background tick and a resume can both look for queued work at the same
+/// moment. Each download must still be started once: a second run of a finished
+/// download used to be recorded as a failure.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn resuming_at_the_same_time_starts_each_download_once() {
+    let srv = velocity_bench_server::spawn("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let dl = tempfile::tempdir().unwrap();
+    let sink = Arc::new(Collect::default());
+    let core = AppCore::new(data.path().to_path_buf(), None, None, sink.clone()).unwrap();
+    let mut s = core.dispatch("get_settings", Value::Null).await.unwrap();
+    s["allowPrivateNetwork"] = json!(true);
+    s["downloadDir"] = json!(dl.path().display().to_string());
+    s["maxConcurrentDownloads"] = json!(8);
+    core.dispatch("save_settings", json!({"settings": s}))
+        .await
+        .unwrap();
+
+    const ROUNDS: usize = 10;
+    const AT_ONCE: usize = 8;
+    for round in 0..ROUNDS {
+        // no background tick here: they stay queued until they are paused
+        let mut ids = Vec::new();
+        for i in 0..AT_ONCE {
+            let url = srv.url(&format!("/file/50000?seed={}", round * AT_ONCE + i));
+            let d = core
+                .dispatch("add_download", json!({"url": url}))
+                .await
+                .unwrap();
+            let id = d["id"].as_str().unwrap().to_string();
+            core.dispatch("pause", json!({"id": id})).await.unwrap();
+            ids.push(id);
+        }
+        let gate = Arc::new(tokio::sync::Barrier::new(AT_ONCE));
+        let resumes: Vec<_> = ids
+            .iter()
+            .cloned()
+            .map(|id| {
+                let (core, gate) = (core.clone(), gate.clone());
+                tokio::spawn(async move {
+                    gate.wait().await;
+                    core.dispatch("resume", json!({"id": id})).await.unwrap();
+                })
+            })
+            .collect();
+        for r in resumes {
+            r.await.unwrap();
+        }
+        for id in &ids {
+            wait_state(&core, id, "completed", 20).await;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let list = core.dispatch("list_downloads", Value::Null).await.unwrap();
+    for d in list.as_array().unwrap() {
+        assert_eq!(d["state"], "completed", "{d}");
+    }
+    let finished = sink
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(e, _)| e == "velocity://notify")
+        .count();
+    assert_eq!(finished, ROUNDS * AT_ONCE);
+}
