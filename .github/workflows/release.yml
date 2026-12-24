@@ -75,9 +75,12 @@ jobs:
           Stop-Process $app
           $sums = (Get-Content release/SHA256SUMS.txt) -join "`n"
           $fence = '```'
+          $new = "docs/releases/$env:GITHUB_REF_NAME.md"
+          $new = if (Test-Path $new) { Get-Content $new -Raw } else { '' }
           @"
           Fast, crash-safe download manager for Windows and Android, with video support built in.
 
+          $new
           ## Which file?
 
           Download **$($setup.Name)** and run it. It installs for the current user, without administrator rights. The ``.msi`` is for managed deployments.
