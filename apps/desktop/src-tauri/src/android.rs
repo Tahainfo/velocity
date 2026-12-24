@@ -66,8 +66,12 @@ struct Shared {
 /// Commands that Android answers itself, or that must wait for the tools.
 pub async fn before_dispatch(app: &AppHandle, cmd: &str) -> Option<Result<Value, AppError>> {
     match cmd {
-        "take_shared_url" => {
-            let r = app.state::<Native>().0.run_mobile_plugin_async::<Shared>("takeShared", ()).await;
+        "shared_url_done" => {
+            let r = app.state::<Native>().0.run_mobile_plugin_async::<Value>("sharedDone", ()).await;
+            Some(r.map(|_| Value::Null).map_err(|e| AppError::new("io", e.to_string())))
+        }
+        "shared_url" => {
+            let r = app.state::<Native>().0.run_mobile_plugin_async::<Shared>("getShared", ()).await;
             Some(r.map(|s| json!(s.url)).map_err(|e| AppError::new("io", e.to_string())))
         }
         "media_probe" | "add_media_download" | "add_media_batch" | "diagnostics" => {

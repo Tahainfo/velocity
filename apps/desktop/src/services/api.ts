@@ -65,6 +65,7 @@ export const api = {
   recentLogs: (lines = 200) => call("recent_logs", { lines }, z.object({ lines: z.array(z.string()) })),
   openPath: (id: string, reveal = false) => call("open_path", { id, reveal }, Void),
   openFolder: () => call("open_folder", {}, Void),
-  /** Android: the link another app shared with VELOCITY, once. */
-  takeSharedUrl: () => call("take_shared_url", {}, z.string().nullable()),
+  /** Android: the link another app shared with VELOCITY, until sharedUrlDone. */
+  sharedUrl: () => call("shared_url", {}, z.string().nullable()),
+  sharedUrlDone: () => call("shared_url_done", {}, Void),
 };

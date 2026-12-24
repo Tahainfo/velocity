@@ -101,17 +101,25 @@ class VelocityPlugin(private var activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
-  /** The link another app shared, once. */
+  /**
+   * The link another app shared. It is kept until [sharedDone]: the page can be
+   * loaded again while the app starts, and the link must not be lost with it.
+   */
   @Command
-  fun takeShared(invoke: Invoke) {
+  fun getShared(invoke: Invoke) {
     val intent = activity.intent
     var url: String? = null
     if (intent?.action == Intent.ACTION_SEND) {
       val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
       url = Regex("https?://\\S+").find(text)?.value
-      activity.intent = Intent(Intent.ACTION_MAIN)
     }
     invoke.resolve(JSObject().apply { put("url", url) })
+  }
+
+  @Command
+  fun sharedDone(invoke: Invoke) {
+    activity.intent = Intent(Intent.ACTION_MAIN)
+    invoke.resolve()
   }
 
   /** Android may have closed the first activity while a download kept the app alive. */

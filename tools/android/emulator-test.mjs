@@ -80,6 +80,12 @@ function evaluate(expression, ms = 100_000) {
   const answer = new Promise((yes, no) => {
     const on = (m) => {
       const d = JSON.parse(m.data);
+      // About once in 1000 starts the framework loads the page twice; a call
+      // made by the first page then never gets its answer.
+      if (d.method === "Runtime.executionContextsCleared") {
+        socket.removeEventListener("message", on);
+        return no(new Error("page reloaded"));
+      }
       if (d.id !== id) return;
       socket.removeEventListener("message", on);
       const bad = d.error?.message ?? d.result.exceptionDetails?.exception?.description;
@@ -105,6 +111,7 @@ async function attach() {
     const s = new WebSocket(target.webSocketDebuggerUrl);
     await limit(5000, "connection", new Promise((yes, no) => ((s.onopen = yes), (s.onerror = () => no(new Error("connection refused"))))));
     ws = s;
+    s.send(JSON.stringify({ id: nextId++, method: "Runtime.enable" }));
     return (await evaluate("document.querySelector('h1')?.textContent ?? ''", 5000)) !== "";
   });
 }
@@ -131,9 +138,15 @@ const fill = (label, text) =>
     return true;
   })()`, 5000), 10_000);
 async function call(cmd, args = {}) {
-  const r = await evaluate(
+  const run = () => evaluate(
     `window.__TAURI_INTERNALS__.invoke("velocity", ${JSON.stringify({ cmd, args })}).then((ok) => ({ ok }), (e) => ({ error: e.code + ": " + (e.message ?? e) }))`,
   );
+  const r = await run().catch(async (e) => {
+    if (e.message !== "page reloaded") throw e;
+    console.log(`page reloaded during ${cmd}, asking again`);
+    await sleep(1500);
+    return run();
+  });
   if (r.error) throw new Error(`${cmd}: ${r.error}`);
   return r.ok;
 }

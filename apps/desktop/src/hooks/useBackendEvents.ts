@@ -12,13 +12,20 @@ import { useQueryClient } from "@tanstack/react-query";
 export function useSharedLinks() {
   useEffect(() => {
     if (!canReceiveShares) return;
+    let busy = false;
     const take = async () => {
-      if (document.visibilityState !== "visible") return;
+      if (busy || document.visibilityState !== "visible") return;
+      busy = true;
       try {
-        const url = await api.takeSharedUrl();
-        if (url) await addAny(url);
+        const url = await api.sharedUrl();
+        if (url) {
+          // done also after an error: the same link would only fail again
+          await addAny(url).finally(() => api.sharedUrlDone());
+        }
       } catch (e) {
         useUi.getState().toast({ kind: "error", title: "Could not add the shared link", body: errorText(e) });
+      } finally {
+        busy = false;
       }
     };
     void take();
