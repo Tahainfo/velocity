@@ -399,11 +399,18 @@ await step("shared video link, first try: app closed, killed by Android, in the 
 });
 
 await step("shared link survives the page being loaded again", async () => {
-  sh(`am force-stop ${PKG}`);
-  shareVideo();
-  await attach();
-  if ((await call("shared_url")) === null) throw new Error("the link was already done: nothing tested");
-  await evaluate("location.reload()", 5000).catch(() => {});
+  // Reload only while the link is still being checked, decided inside the page:
+  // the check takes about two seconds and may be over before a command arrives.
+  let reloaded = false;
+  for (let i = 0; i < 5 && !reloaded; i++) {
+    sh(`am force-stop ${PKG}`);
+    shareVideo();
+    await attach();
+    reloaded = await evaluate(
+      `window.__TAURI_INTERNALS__.invoke("velocity", { cmd: "shared_url", args: {} }).then((s) => (s && setTimeout(() => location.reload(), 0), Boolean(s)))`, 5000,
+    ).catch(() => false);
+  }
+  if (!reloaded) throw new Error("the link was always done first: nothing tested");
   await sleep(500);
   await opened();
   await settled();
