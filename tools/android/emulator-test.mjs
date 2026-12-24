@@ -208,6 +208,8 @@ await call("save_settings", { settings: { ...(await call("get_settings")), allow
 
 await step("file download typed into the app, over several connections, is intact", async () => {
   await tab("Downloads");
+  // the Home screen has the same field and fades out first
+  await until("Downloads screen", () => evaluate("[...document.querySelectorAll('h1')].map((h) => h.textContent).join() === 'Downloads'", 5000), 10_000);
   await fill("URL", `${SRV}/file/30000000?seed=5&pool=a&pool_rate=6000000`);
   await click("Download");
   await sleep(2500);
