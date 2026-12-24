@@ -70,8 +70,9 @@ emulators (x86_64) for every change. It covers:
 - links shared by other apps, opening a finished video, the back gesture
 - the release build: installation, start, tools and a download over HTTPS
 
-Longer runs on 24 December 2026: over 1,900 clean starts without a hang, and
-more than 2 million calls from the page to the app with no lost answer (slowest:
+Longer runs on 24 December 2026: about 2,000 clean starts, of which two
+gave no answer over the debugging connection (in the one captured fully, the app
+itself was idle and healthy), and more than 2 million calls from the page to the app with no lost answer (slowest:
 0.2 s). On Android 16 the page stopped responding after about 500,000 calls in
 a row, which corresponds to some 35 hours of watching a download on screen.
 
