@@ -36,6 +36,11 @@ shown in their folder.
 | Background | tray icon | foreground service with a notification |
 | Own yt-dlp or FFmpeg path | yes | no: Android runs only programs inside the APK |
 
+To answer sooner, yt-dlp is loaded when the app opens and waits up to three
+minutes for a link. Links are first checked on the route that yt-dlp uses
+without a JavaScript engine (the one the Windows version uses); the full route
+follows if that fails, and is used for every download.
+
 yt-dlp is updated with the app. Websites change often, so an old VELOCITY may
 stop working on some of them until it is updated.
 
