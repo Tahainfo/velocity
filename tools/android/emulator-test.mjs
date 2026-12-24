@@ -80,12 +80,6 @@ function evaluate(expression, ms = 100_000) {
   const answer = new Promise((yes, no) => {
     const on = (m) => {
       const d = JSON.parse(m.data);
-      // About once in 1000 starts the framework loads the page twice; a call
-      // made by the first page then never gets its answer.
-      if (d.method === "Runtime.executionContextsCleared") {
-        socket.removeEventListener("message", on);
-        return no(new Error("page reloaded"));
-      }
       if (d.id !== id) return;
       socket.removeEventListener("message", on);
       const bad = d.error?.message ?? d.result.exceptionDetails?.exception?.description;
@@ -111,7 +105,6 @@ async function attach() {
     const s = new WebSocket(target.webSocketDebuggerUrl);
     await limit(5000, "connection", new Promise((yes, no) => ((s.onopen = yes), (s.onerror = () => no(new Error("connection refused"))))));
     ws = s;
-    s.send(JSON.stringify({ id: nextId++, method: "Runtime.enable" }));
     return (await evaluate("document.querySelector('h1')?.textContent ?? ''", 5000)) !== "";
   });
 }
@@ -137,18 +130,34 @@ const fill = (label, text) =>
     i.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
   })()`, 5000), 10_000);
+// The page keeps the answer and the test asks for it, because the debugging
+// connection itself sometimes goes silent. An answer that the app never gives
+// still fails here after 100 seconds.
+let calls = 0;
 async function call(cmd, args = {}) {
-  const run = () => evaluate(
-    `window.__TAURI_INTERNALS__.invoke("velocity", ${JSON.stringify({ cmd, args })}).then((ok) => ({ ok }), (e) => ({ error: e.code + ": " + (e.message ?? e) }))`,
-  );
-  const r = await run().catch(async (e) => {
-    if (e.message !== "page reloaded") throw e;
-    console.log(`page reloaded during ${cmd}, asking again`);
-    await sleep(1500);
-    return run();
-  });
-  if (r.error) throw new Error(`${cmd}: ${r.error}`);
-  return r.ok;
+  const key = `r${++calls}`;
+  const start = `((window.__r ??= {}).${key} = "waiting", window.__TAURI_INTERNALS__.invoke("velocity", ${JSON.stringify({ cmd, args })}).then(
+    (ok) => (window.__r.${key} = JSON.stringify({ ok })), (e) => (window.__r.${key} = JSON.stringify({ error: e.code + ": " + (e.message ?? e) }))), 1)`;
+  await evaluate(start, 10_000);
+  for (const end = Date.now() + 100_000; Date.now() < end; ) {
+    let r;
+    try {
+      r = await evaluate(`(() => { const r = window.__r?.${key} ?? "gone"; if (r !== "waiting") delete window.__r?.${key}; return r; })()`, 5000);
+    } catch (e) {
+      console.log(`debugging connection lost during ${cmd} (${e.message}), connecting again`);
+      await attach();
+      continue;
+    }
+    if (r === "waiting") {
+      await sleep(50);
+      continue;
+    }
+    if (r === "gone") throw new Error(`${cmd}: the page was loaded again`);
+    const { ok, error } = JSON.parse(r);
+    if (error) throw new Error(`${cmd}: ${error}`);
+    return ok;
+  }
+  throw new Error(`${cmd}: the app gave no answer in 100 s`);
 }
 const wake = () => {
   sh("input keyevent KEYCODE_WAKEUP");
