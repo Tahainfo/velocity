@@ -44,13 +44,14 @@ export function Dashboard() {
             <Figure label="Saved" value={bytes(stats?.totalDownloadedBytes ?? 0)} />
           </dl>
         </div>
-        <div className="mt-6">
-          {history.length > 1 ? (
+        {/* two minutes of samples; without any movement in them there is nothing to draw */}
+        {peak > 0 ? (
+          <div className="mt-6">
             <Chart points={history.map((s) => ({ t: s.tMs, v: (s.speedBps * 8) / 1e6 }))} height={150} unit="Mbit/s" name="Download speed" />
-          ) : (
-            <div className="h-[150px] border-b border-line-strong" />
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="mt-6 border-t border-line" />
+        )}
       </section>
 
       <section>

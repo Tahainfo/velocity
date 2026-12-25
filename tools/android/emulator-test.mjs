@@ -100,7 +100,10 @@ async function attach() {
     if (!id) return false;
     adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${id}`);
     const list = await (await fetch("http://127.0.0.1:9333/json", { signal: AbortSignal.timeout(5000) })).json();
-    const target = list.find((t) => t.type === "page" && t.url.includes("tauri.localhost"));
+    // The page of a window that was swiped away can stay listed for a while. It
+    // gets no more answers: use the one that belongs to a window.
+    const inWindow = (t) => JSON.parse(t.description || "{}").attached;
+    const target = list.find((t) => t.type === "page" && t.url.includes("tauri.localhost") && inWindow(t));
     if (!target) return false;
     const s = new WebSocket(target.webSocketDebuggerUrl);
     await limit(5000, "connection", new Promise((yes, no) => ((s.onopen = yes), (s.onerror = () => no(new Error("connection refused"))))));
