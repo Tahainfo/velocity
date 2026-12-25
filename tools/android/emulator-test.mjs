@@ -461,6 +461,27 @@ await step("other screens", async () => {
   }
 });
 
+await step("light theme, also after a restart", async () => {
+  const theme = async (t) => call("save_settings", { settings: { ...(await call("get_settings")), theme: t } });
+  const light = () => evaluate("document.documentElement.classList.contains('light')", 5000);
+  await theme("light");
+  for (let i = 0; i < 2; i++) {
+    sh(`am force-stop ${PKG}`);
+    launch();
+    await attach();
+    await until("the light theme", light, 10_000);
+    // the system bars follow: an error here means the Kotlin side refused
+    await call("window_theme", { theme: "light", light: true });
+  }
+  await sleep(800);
+  shot("light");
+  await theme("dark");
+  sh(`am force-stop ${PKG}`);
+  launch();
+  await attach();
+  await until("the dark theme", async () => !(await light()), 10_000);
+});
+
 await step("real website: Wikimedia Commons video", async () => {
   const url = "https://commons.wikimedia.org/wiki/File:What_is_Creative_Commons%3F.webm";
   await tab("Video");

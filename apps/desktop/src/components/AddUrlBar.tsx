@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, Clapperboard, Link2, Loader2 } from "lucide-react";
+import { ArrowDownToLine, Clapperboard, Loader2 } from "lucide-react";
 import { Button, Input } from "@/components/ui/primitives";
 import { isLikelyMediaPage, looksLikeUrl } from "@/lib/format";
 import { addAsFile } from "@/services/addUrl";
@@ -36,24 +36,23 @@ export function AddUrlBar({ autoFocus }: { autoFocus?: boolean }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 w-full" aria-label="Add download">
-      <div className="relative flex-1 basis-full md:basis-0">
-        <Link2 size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-        <Input
-          autoFocus={autoFocus}
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="Paste a file or video URL…"
-          className="pl-9 h-11"
-          aria-label="URL"
-          spellCheck={false}
-        />
-      </div>
-      <Button type="button" variant="secondary" className="h-11 flex-1 justify-center md:flex-none" disabled={!valid || busy} onClick={() => openExtractor(url.trim())}>
-        <Clapperboard size={16} /> Video
+    <form onSubmit={submit} className="mb-6 flex w-full flex-wrap items-center gap-2" aria-label="Add download">
+      <Input
+        autoFocus={autoFocus}
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        placeholder="Paste a file or video link"
+        className="h-12 flex-1 basis-full md:basis-0 md:text-base"
+        aria-label="URL"
+        inputMode="url"
+        autoCapitalize="off"
+        spellCheck={false}
+      />
+      <Button type="button" className="flex-1 justify-center md:h-12 md:flex-none" disabled={!valid || busy} onClick={() => openExtractor(url.trim())}>
+        <Clapperboard size={17} aria-hidden /> Video
       </Button>
-      <Button type="button" variant="primary" className="h-11 flex-1 justify-center md:flex-none" disabled={!valid || busy} onClick={() => void addFile()}>
-        {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />} Download
+      <Button type="button" variant="primary" className="flex-1 justify-center md:h-12 md:flex-none" disabled={!valid || busy} onClick={() => void addFile()}>
+        {busy ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <ArrowDownToLine size={17} aria-hidden />} Download
       </Button>
     </form>
   );

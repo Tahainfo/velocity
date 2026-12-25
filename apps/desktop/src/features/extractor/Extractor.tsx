@@ -1,23 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Clapperboard, Download, Loader2, Search, ShieldAlert } from "lucide-react";
-import { PageHeader } from "@/app/App";
-import { Button, Empty, Input, Panel, SectionTitle } from "@/components/ui/primitives";
-import { bytes, cn, duration, looksLikeUrl } from "@/lib/format";
-import type { MediaFormat, MediaInfo, PlaylistInfo, QualityPreset } from "@/lib/schemas";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDownToLine, ChevronRight, Clapperboard, Loader2, Search } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { Button, Empty, Input, SectionTitle } from "@/components/ui/primitives";
+import { displayUrl, duration, looksLikeUrl } from "@/lib/format";
+import type { MediaInfo, PlaylistInfo } from "@/lib/schemas";
 import { warmUp } from "@/services/addUrl";
 import { api } from "@/services/api";
 import { useDownloads } from "@/stores/downloads";
 import { errorText, useUi } from "@/stores/ui";
 import { canRetry, errorHelp, isVideoInPlaylist, mayBeFile } from "./errors";
+import { FormatTable, QualityChoice, type Choice } from "./Quality";
 import { PlaylistPanel } from "./PlaylistPanel";
 import { PRESET_LABEL } from "./presets";
-
-type Choice = { kind: "preset"; preset: QualityPreset } | { kind: "format"; format: MediaFormat };
-
-function codec(c: string | null) {
-  if (!c || c === "none") return null;
-  return c.split(".")[0];
-}
 
 type Probe = Awaited<ReturnType<typeof api.mediaProbe>>;
 
@@ -78,14 +72,6 @@ export function Extractor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extractorRequest]);
 
-  const formats = useMemo(
-    () =>
-      (info?.formats ?? [])
-        .filter((f) => f.hasVideo || f.hasAudio)
-        .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0)),
-    [info],
-  );
-
   async function download() {
     if (!info) return;
     setAdding(true);
@@ -105,7 +91,7 @@ export function Extractor() {
     try {
       const d = await api.addDownload(inspected);
       useDownloads.getState().addNew(d);
-      toast({ kind: "info", title: "Added to queue", body: d.url });
+      toast({ kind: "info", title: "Added to queue", body: displayUrl(d.url) });
       go("downloads");
     } catch (e) {
       toast({ kind: "error", title: "Could not add download", body: errorText(e) });
@@ -121,159 +107,113 @@ export function Extractor() {
 
   return (
     <>
-      <PageHeader title="Video extractor" sub="Paste a video or playlist link, choose the quality, download. Powered by yt-dlp + FFmpeg." />
-      <Panel className="p-4 mb-5">
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void inspect();
-          }}
-        >
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… video, playlist, channel or .m3u8" className="h-11" aria-label="Video URL" spellCheck={false} />
-          <Button type="submit" variant="primary" className="h-11" disabled={!looksLikeUrl(url) || busy}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />} Inspect
-          </Button>
-        </form>
-      </Panel>
+      <PageHeader title="Video extractor" sub="Paste a link to a video, playlist or channel, then choose the quality." />
+      <form
+        className="mb-6 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void inspect();
+        }}
+      >
+        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a video link" className="h-12 md:text-base" aria-label="Video URL" inputMode="url" autoCapitalize="off" spellCheck={false} />
+        <Button type="submit" variant="primary" className="md:h-12" disabled={!looksLikeUrl(url) || busy}>
+          {busy ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <Search size={17} aria-hidden />} Inspect
+        </Button>
+      </form>
 
       {error && help && (
-        <Panel className="p-5 mb-5 border-bad-500/30" role="alert" data-testid="media-error">
-          <div className="flex gap-3">
-            <ShieldAlert className="text-bad-500 shrink-0" size={20} />
-            <div>
-              <p className="font-medium">{help.title}</p>
-              <p className="text-sm text-ink-200 mt-1 selectable first-letter:uppercase">{error.message}</p>
-              {help.hint && <p className="text-sm text-ink-300 mt-1">{help.hint}</p>}
-              <div className="flex gap-2 mt-3 empty:hidden">
-                {error.code === "ytdlp_missing" && (
-                  <Button size="sm" onClick={() => go("settings")}>
-                    Set yt-dlp path
-                  </Button>
-                )}
-                {canRetry(error.code) && (
-                  <Button size="sm" onClick={() => void inspect(inspected)}>
-                    Try again
-                  </Button>
-                )}
-                {mayBeFile(error.code) && (
-                  <Button size="sm" onClick={() => void saveAsFile()}>
-                    Save the link as a file
-                  </Button>
-                )}
-              </div>
-            </div>
+        <section className="mb-6 rounded-xl bg-bad-soft p-5" role="alert" data-testid="media-error">
+          <h2 className="text-lg font-semibold text-bad">{help.title}</h2>
+          <p className="selectable mt-1 max-w-[70ch] break-words first-letter:uppercase">{error.message}</p>
+          {help.hint && <p className="mt-1 max-w-[70ch] text-muted">{help.hint}</p>}
+          <div className="mt-4 flex flex-wrap gap-2 empty:hidden">
+            {error.code === "ytdlp_missing" && (
+              <Button size="sm" onClick={() => go("settings")}>
+                Set yt-dlp path
+              </Button>
+            )}
+            {canRetry(error.code) && (
+              <Button size="sm" onClick={() => void inspect(inspected)}>
+                Try again
+              </Button>
+            )}
+            {mayBeFile(error.code) && (
+              <Button size="sm" onClick={() => void saveAsFile()}>
+                Save the link as a file
+              </Button>
+            )}
           </div>
-        </Panel>
+        </section>
       )}
 
       {playlist && <PlaylistPanel key={inspected} list={playlist} onOpen={open} />}
 
       {info && isVideoInPlaylist(inspected) && (
-        <Panel className="px-5 py-3 mb-5 flex items-center justify-between gap-4 text-sm">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-surface p-2 pl-4">
           <span>This video is part of a playlist.</span>
           <Button size="sm" onClick={() => void inspect(inspected, true)}>
             Show the whole playlist
           </Button>
-        </Panel>
+        </div>
       )}
 
-      {!info && !playlist && !error && !busy && <Empty icon={<Clapperboard size={20} />} title="Paste a video link" body="Only formats the site actually offers are shown. DRM-protected content is never downloaded." />}
+      {!info && !playlist && !error && !busy && <Empty title="No link yet" body="VELOCITY lists only the qualities the site really offers. Protected (DRM) videos cannot be downloaded." />}
+
       {busy && (
-        <Panel className="p-10 grid place-items-center text-ink-300 text-sm">
-          <Loader2 className="animate-spin mb-3" /> Asking the extractor…
-        </Panel>
+        <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] md:gap-10">
+          <div>
+            <div className="grid aspect-video w-full animate-pulse place-items-center rounded-xl bg-surface" />
+            <p className="mt-4 text-lg font-semibold" role="status">
+              Reading the video page…
+            </p>
+            <p className="mt-1 text-muted">This usually takes a few seconds.</p>
+          </div>
+          <div className="space-y-2 max-md:hidden" aria-hidden>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-12 animate-pulse rounded-lg bg-surface" />
+            ))}
+          </div>
+        </div>
       )}
 
       {info && (
-        <div className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-5 items-start">
-          <Panel className="overflow-hidden">
-            <div className="aspect-video bg-ink-950 grid place-items-center">
-              {info.thumbnail ? <img src={info.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Clapperboard className="text-ink-500" size={36} />}
+        <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] md:gap-10">
+          <div className="min-w-0">
+            <div className="grid aspect-video place-items-center overflow-hidden rounded-xl bg-surface">
+              {info.thumbnail ? <img src={info.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Clapperboard className="text-quiet" size={36} aria-hidden />}
             </div>
-            <div className="p-5">
-              <h2 className="font-semibold text-lg leading-snug selectable" data-testid="media-title">
-                {info.title}
-              </h2>
-              <div className="mt-2 text-sm text-ink-300 flex flex-wrap gap-x-4 gap-y-1 num">
-                {info.uploader && <span>{info.uploader}</span>}
-                <span>{duration(info.durationSecs)}</span>
-                <span>{info.extractor}</span>
-                {info.subtitles.length > 0 && <span>subtitles: {info.subtitles.slice(0, 6).join(", ")}</span>}
-              </div>
-              {info.isLive && <p className="mt-3 text-sm text-warn-500">This is a live stream; recording may run until it ends.</p>}
-              <Button variant="primary" className="mt-5 w-full justify-center h-11" disabled={adding} onClick={() => void download()} data-testid="media-download">
-                {adding ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-                Download{" "}
-                {choice.kind === "preset" ? PRESET_LABEL[choice.preset] : `format ${choice.format.formatId}${choice.format.height ? ` · ${choice.format.height}p` : ""}`}
+            <h2 className="selectable mt-4 break-words text-left text-lg font-semibold leading-snug" data-testid="media-title" dir="auto">
+              {info.title}
+            </h2>
+            <div className="num mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-muted">
+              {info.uploader && <bdi>{info.uploader}</bdi>}
+              {info.durationSecs != null && <span>{duration(info.durationSecs)}</span>}
+              <span>{info.extractor}</span>
+              {info.subtitles.length > 0 && <span>Subtitles: {info.subtitles.slice(0, 6).join(", ")}</span>}
+            </div>
+            {info.isLive && <p className="mt-3 text-warn">This is a live stream. Recording may run until it ends.</p>}
+          </div>
+
+          <div className="min-w-0">
+            <SectionTitle>Quality</SectionTitle>
+            <QualityChoice presets={info.presets} choice={choice} onChoose={setChoice} />
+            <div className="sticky bottom-0 z-10 -mx-4 mt-2 bg-bg px-4 py-3 md:static md:mx-0 md:px-0">
+              <Button variant="primary" className="w-full justify-center" disabled={adding} onClick={() => void download()} data-testid="media-download">
+                {adding ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <ArrowDownToLine size={17} aria-hidden />}
+                Download:{" "}
+                {choice.kind === "preset" ? PRESET_LABEL[choice.preset] : `format ${choice.format.formatId}${choice.format.height ? `, ${choice.format.height}p` : ""}`}
               </Button>
             </div>
-          </Panel>
-
-          <div className="space-y-5">
-            <Panel className="p-5">
-              <SectionTitle>Quality</SectionTitle>
-              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Quality preset">
-                {info.presets.map((p) => {
-                  const on = choice.kind === "preset" && choice.preset === p;
-                  return (
-                    <button
-                      key={p}
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => setChoice({ kind: "preset", preset: p })}
-                      className={cn(
-                        "h-9 px-3.5 rounded-[9px] text-sm border transition-colors inline-flex items-center gap-1.5",
-                        on ? "border-volt-500 bg-volt-500/12 text-ink-100" : "border-ink-600 bg-ink-850 text-ink-200 hover:border-ink-500",
-                      )}
-                    >
-                      {p === "audio_only" && <AudioLines size={14} />}
-                      {PRESET_LABEL[p]}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-ink-400 mt-3">Presets pick the best matching video and audio and merge them without re-encoding.</p>
-            </Panel>
-
-            <Panel className="overflow-hidden">
-              <div className="px-5 pt-4">
-                <SectionTitle>All formats ({formats.length})</SectionTitle>
-              </div>
-              <div className="max-h-[380px] overflow-auto">
-                <table className="w-full text-sm num">
-                  <thead className="text-[11px] uppercase tracking-wider text-ink-400 sticky top-0 bg-ink-800">
-                    <tr>
-                      <th className="text-left font-medium px-5 py-2">ID</th>
-                      <th className="text-left font-medium py-2">Resolution</th>
-                      <th className="text-left font-medium py-2">Codecs</th>
-                      <th className="text-left font-medium py-2">Container</th>
-                      <th className="text-right font-medium py-2 pr-5">Size</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {formats.map((f) => {
-                      const on = choice.kind === "format" && choice.format.formatId === f.formatId;
-                      return (
-                        <tr
-                          key={f.formatId}
-                          onClick={() => setChoice({ kind: "format", format: f })}
-                          className={cn("cursor-pointer border-t border-ink-700/60", on ? "bg-volt-500/10" : "hover:bg-ink-750/50")}
-                          aria-selected={on}
-                        >
-                          <td className="px-5 py-2 font-mono text-xs text-ink-300">{f.formatId}</td>
-                          <td className="py-2">{f.hasVideo ? (f.height ? `${f.height}p${f.fps && f.fps > 30 ? Math.round(f.fps) : ""}` : "video") : <span className="text-iris-400">audio</span>}</td>
-                          <td className="py-2 text-ink-300">{[codec(f.vcodec), codec(f.acodec)].filter(Boolean).join(" + ") || "—"}</td>
-                          <td className="py-2 text-ink-300">{f.ext ?? "—"}</td>
-                          <td className="py-2 pr-5 text-right text-ink-300">{f.filesize ? bytes(f.filesize) : "—"}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </Panel>
+            <p className="text-xs text-muted">The best matching picture and sound are joined without losing quality.</p>
           </div>
+
+          <details className="group min-w-0 border-t border-line md:col-span-2">
+            <summary className="flex h-12 list-none items-center gap-2 font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+              <ChevronRight size={17} className="transition-transform group-open:rotate-90" aria-hidden />
+              Choose an exact format
+            </summary>
+            <FormatTable formats={info.formats} choice={choice} onChoose={setChoice} />
+          </details>
         </div>
       )}
     </>

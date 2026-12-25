@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#FF0B0D12</color>
+    <!-- the page background of each theme, see src/styles/index.css -->
+    <color name="background">#FF0D1115</color>
+    <color name="background_light">#FFF7F9FB</color>
 </resources>

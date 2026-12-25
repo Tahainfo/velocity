@@ -9,7 +9,7 @@ use std::sync::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WindowEvent,
+    AppHandle, Emitter, Manager, Theme, WindowEvent,
 };
 use tauri_plugin_notification::NotificationExt;
 use velocity_app::{AppCore, EventSink, EV_NOTIFY};
@@ -36,6 +36,17 @@ fn show_main(app: &AppHandle) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+    }
+}
+
+/// The title bar follows the theme of the page.
+pub fn set_theme(app: &AppHandle, theme: &str) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_theme(match theme {
+            "light" => Some(Theme::Light),
+            "system" => None,
+            _ => Some(Theme::Dark),
+        });
     }
 }
 

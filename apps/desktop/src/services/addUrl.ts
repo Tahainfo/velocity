@@ -1,4 +1,4 @@
-import { hasFileExtension, isLikelyMediaPage } from "@/lib/format";
+import { displayUrl, hasFileExtension, isLikelyMediaPage } from "@/lib/format";
 import { api } from "@/services/api";
 import { useDownloads } from "@/stores/downloads";
 import { useUi } from "@/stores/ui";
@@ -20,7 +20,7 @@ export async function addAsFile(url: string, sharedId?: number): Promise<void> {
   const d = await api.addDownload(url);
   if (sharedId !== undefined) void api.sharedUrlDone(sharedId);
   useDownloads.getState().addNew(d);
-  useUi.getState().toast({ kind: "info", title: "Added to queue", body: d.url });
+  useUi.getState().toast({ kind: "info", title: "Added to queue", body: displayUrl(d.url) });
 }
 
 /**

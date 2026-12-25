@@ -52,6 +52,11 @@ test("add and finish a download, then a video, on a phone", async ({ page }) => 
   const row = page.getByTestId("download-row").filter({ hasText: "fixture-77-3000000.bin" });
   await expect(row).toHaveAttribute("data-state", "completed", { timeout: 20_000 });
   await fits(page, "Downloads with a row");
+  await expect(row.getByRole("button", { name: "Remove" })).toBeHidden();
+  await row.getByRole("button", { name: "More actions" }).click();
+  await expect(row.getByRole("button", { name: "Remove" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Show in folder" })).toBeVisible();
+  await fits(page, "Downloads with all actions");
   await page.screenshot({ path: "test-results/phone-row.png" });
 
   await tab(page, "Video");

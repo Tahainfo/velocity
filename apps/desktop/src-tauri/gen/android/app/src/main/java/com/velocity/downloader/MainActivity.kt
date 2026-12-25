@@ -1,6 +1,8 @@
 package com.velocity.downloader
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -13,7 +15,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+
+/** Window background and system bar icons for the theme that [VelocityPlugin.setTheme] stored. */
+fun showTheme(activity: Activity) {
+  val light = activity.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("light", false)
+  val window = activity.window
+  window.setBackgroundDrawableResource(if (light) R.color.background_light else R.color.background)
+  WindowCompat.getInsetsController(window, window.decorView).apply {
+    isAppearanceLightStatusBars = light
+    isAppearanceLightNavigationBars = light
+  }
+}
 
 class MainActivity : TauriActivity() {
   override fun onNewIntent(intent: Intent) {
@@ -51,6 +65,7 @@ class MainActivity : TauriActivity() {
     if (savedInstanceState == null) Shared.offer(intent)
     enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
     super.onCreate(savedInstanceState)
+    showTheme(this)
 
     // Keep the page clear of the status bar, the camera cutout and the keyboard.
     ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(android.R.id.content)) { v, insets ->

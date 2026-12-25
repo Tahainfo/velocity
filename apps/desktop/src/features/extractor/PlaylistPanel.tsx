@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Download, ListVideo, Loader2 } from "lucide-react";
-import { Button, Panel, Select } from "@/components/ui/primitives";
+import { ArrowDownToLine, ListVideo, Loader2 } from "lucide-react";
+import { Button, Checkbox, Select } from "@/components/ui/primitives";
 import { duration } from "@/lib/format";
 import type { PlaylistInfo, QualityPreset } from "@/lib/schemas";
 import { api } from "@/services/api";
@@ -42,81 +42,76 @@ export function PlaylistPanel({ list, onOpen }: { list: PlaylistInfo; onOpen: (u
   }
 
   const count = picked.size;
+  const option = "flex min-h-11 cursor-pointer items-center gap-3 md:min-h-9";
   return (
-    <Panel className="overflow-hidden">
-      <div className="p-5 flex flex-wrap items-end gap-4">
-        <div className="min-w-0 flex-1 basis-64">
-          <h2 className="font-semibold text-lg leading-snug selectable" data-testid="playlist-title">
-            {list.title}
-          </h2>
-          <p className="mt-1 text-sm text-ink-300">
-            {[list.uploader, `${list.entries.length} ${list.entries.length === 1 ? "item" : "items"}`, list.extractor].filter(Boolean).join(" · ")}
-          </p>
-          {list.truncated && (
-            <p className="mt-2 text-sm text-warn-500">
-              Only the first {list.entries.length} are listed{list.totalCount ? ` of ${list.totalCount}` : ""}.
-            </p>
-          )}
-        </div>
-        <label className="text-sm text-ink-300 flex items-center gap-2">
-          Quality
-          <Select value={preset} onChange={(e) => setPreset(e.target.value as QualityPreset)} className="h-11 w-40" aria-label="Playlist quality">
-            {(Object.keys(PRESET_LABEL) as QualityPreset[]).map((p) => (
-              <option key={p} value={p}>
-                {PRESET_LABEL[p]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <Button variant="primary" className="h-11" disabled={adding || count === 0} onClick={() => void download()} data-testid="playlist-download">
-          {adding ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+    <section>
+      <h2 className="selectable break-words text-lg font-semibold leading-snug" data-testid="playlist-title" dir="auto">
+        {list.title}
+      </h2>
+      <div className="mt-1 flex flex-wrap gap-x-4 text-muted">
+        {list.uploader && <bdi>{list.uploader}</bdi>}
+        <span>{list.entries.length === 1 ? "1 item" : `${list.entries.length} items`}</span>
+        <span>{list.extractor}</span>
+      </div>
+      {list.truncated && (
+        <p className="mt-2 text-warn">
+          Only the first {list.entries.length} are listed{list.totalCount ? ` of ${list.totalCount}` : ""}.
+        </p>
+      )}
+
+      <div className="sticky top-0 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-bg px-4 py-3 md:mx-0 md:px-0">
+        <Select value={preset} onChange={(e) => setPreset(e.target.value as QualityPreset)} className="h-12 min-w-0 flex-1 md:h-11 md:w-48 md:flex-none" aria-label="Playlist quality">
+          {(Object.keys(PRESET_LABEL) as QualityPreset[]).map((p) => (
+            <option key={p} value={p}>
+              {PRESET_LABEL[p]}
+            </option>
+          ))}
+        </Select>
+        <Button variant="primary" className="flex-1 justify-center md:flex-none" disabled={adding || count === 0} onClick={() => void download()} data-testid="playlist-download">
+          {adding ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <ArrowDownToLine size={17} aria-hidden />}
           {count === 0 ? "Choose videos" : `Download ${count} ${count === 1 ? "video" : "videos"}`}
         </Button>
       </div>
-      <div className="px-5 pb-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-ink-200">
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            className="size-4 accent-volt-500"
-            checked={selectable.length > 0 && count === selectable.length}
-            disabled={selectable.length === 0}
-            onChange={(e) => setPicked(new Set(e.target.checked ? selectable : []))}
-          />
+      {preset !== "best" && preset !== "audio_only" && <p className="text-xs text-muted">Videos without this quality use the closest lower one, or their best.</p>}
+
+      <div className="flex flex-wrap gap-x-8 pb-2">
+        <label className={option}>
+          <Checkbox checked={selectable.length > 0 && count === selectable.length} disabled={selectable.length === 0} onChange={(e) => setPicked(new Set(e.target.checked ? selectable : []))} />
           Select all
         </label>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" className="size-4 accent-volt-500" checked={ownFolder} onChange={(e) => setOwnFolder(e.target.checked)} />
+        <label className={option}>
+          <Checkbox checked={ownFolder} onChange={(e) => setOwnFolder(e.target.checked)} />
           Save in a folder with the playlist&apos;s name
         </label>
-        {preset !== "best" && preset !== "audio_only" && <span className="text-ink-400">Videos without this quality use the closest lower one, or their best.</span>}
       </div>
-      <ul className="md:max-h-[520px] overflow-y-auto border-t border-ink-700/60">
+      <ul>
         {list.entries.map((e, i) => {
           const title = e.title ?? e.url;
           return (
-            <li key={i} className="border-b border-ink-700/40 last:border-0" data-testid="playlist-entry">
+            <li key={i} className="border-t border-line" data-testid="playlist-entry">
               {e.isPlaylist ? (
-                <div className="flex items-center gap-3 px-5 py-2.5">
-                  <ListVideo size={16} className="text-ink-400 shrink-0" />
-                  <span className="flex-1 min-w-0 truncate text-sm">{title}</span>
+                <div className="flex min-h-12 items-center gap-3">
+                  <ListVideo size={18} className="shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate text-left" dir="auto">{title}</span>
                   <Button size="sm" onClick={() => onOpen(e.url)}>
                     Open list
                   </Button>
                 </div>
               ) : (
-                <label className={e.unavailable ? "flex items-center gap-3 px-5 py-2.5 text-ink-500" : "flex items-center gap-3 px-5 py-2.5 cursor-pointer hover:bg-ink-750/50"}>
-                  <input type="checkbox" className="size-4 accent-volt-500 shrink-0" checked={picked.has(i)} disabled={e.unavailable} onChange={() => toggle(i)} />
-                  <span className="w-8 text-right text-xs text-ink-400 num shrink-0">{i + 1}</span>
-                  <span className="flex-1 min-w-0 truncate text-sm" title={title}>
+                <label className={e.unavailable ? "flex min-h-12 items-center gap-3 text-quiet" : "flex min-h-12 cursor-pointer items-center gap-3 hover:bg-surface"}>
+                  <Checkbox checked={picked.has(i)} disabled={e.unavailable} onChange={() => toggle(i)} />
+                  <span className="num w-7 shrink-0 text-right text-xs text-quiet">{i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate text-left" title={title} dir="auto">
                     {title}
                   </span>
-                  {e.durationSecs != null && <span className="text-xs text-ink-300 num shrink-0">{duration(e.durationSecs)}</span>}
+                  {e.unavailable && <span className="shrink-0 text-xs">Unavailable</span>}
+                  {e.durationSecs != null && <span className="num shrink-0 text-xs text-muted">{duration(e.durationSecs)}</span>}
                 </label>
               )}
             </li>
           );
         })}
       </ul>
-    </Panel>
+    </section>
   );
 }

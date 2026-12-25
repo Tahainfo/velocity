@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { History as HistoryIcon, RotateCcw, Trash2 } from "lucide-react";
+import { FolderOpen, RotateCcw, Trash2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { PageHeader } from "@/app/App";
-import { Empty, IconButton, Input, Panel, StateBadge } from "@/components/ui/primitives";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusText } from "@/components/Status";
+import { Button, Empty, IconButton, Input } from "@/components/ui/primitives";
 import { basename, bytes, displayUrl, speed, when } from "@/lib/format";
 import { api } from "@/services/api";
 import { useDownloads } from "@/stores/downloads";
@@ -24,45 +25,52 @@ export function HistoryView() {
 
   return (
     <>
-      <PageHeader title="History" sub="Finished and failed transfers" actions={<Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Filter…" className="w-64 h-9" aria-label="Filter history" />} />
-      <Panel className="overflow-x-auto">
-        {q.isLoading ? (
-          <p className="p-6 text-sm text-ink-400">Loading…</p>
-        ) : rows.length === 0 ? (
-          <Empty icon={<HistoryIcon size={20} />} title="No history yet" body="Completed and failed downloads are recorded here." />
+      <PageHeader title="History" actions={<Input type="search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search by name or link" className="w-full md:w-72" aria-label="Filter history" />} />
+      {q.isError ? (
+        <Empty title="The history could not be read" body={errorText(q.error)} action={<Button size="sm" onClick={() => void q.refetch()}>Try again</Button>} />
+      ) : q.data && rows.length === 0 ? (
+        term.trim() ? (
+          <Empty title={`Nothing matches “${term.trim()}”`} action={<Button size="sm" onClick={() => setTerm("")}>Clear search</Button>} />
         ) : (
-          <table className="w-full text-sm num">
-            <thead className="text-[11px] uppercase tracking-wider text-ink-400 bg-ink-800">
-              <tr>
-                <th className="text-left font-medium px-4 md:px-5 py-2.5">File</th>
-                <th className="text-left font-medium py-2.5">Status</th>
-                <th className="text-right font-medium py-2.5">Size</th>
-                <th className="hidden md:table-cell text-right font-medium py-2.5">Avg speed</th>
-                <th className="hidden md:table-cell text-right font-medium py-2.5">When</th>
-                <th className="py-2.5 pr-4" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((h) => {
-                const live = h.downloadId ? byId[h.downloadId] : undefined;
-                return (
-                  <tr key={h.id} className="border-t border-ink-700/60 hover:bg-ink-750/40" data-testid="history-row">
-                    <td className="px-4 md:px-5 py-2.5 max-w-[34vw] md:max-w-[420px]">
-                      <p className="truncate font-medium">{basename(h.finalPath) || displayUrl(h.url)}</p>
-                      <p className="truncate text-xs text-ink-400" title={h.finalPath ?? undefined}>
-                        {h.error ?? h.finalPath ?? displayUrl(h.url)}
-                      </p>
-                    </td>
-                    <td className="py-2.5">
-                      <StateBadge state={h.state} />
-                    </td>
-                    <td className="py-2.5 text-right text-ink-200">{bytes(h.bytes)}</td>
-                    <td className="hidden md:table-cell py-2.5 text-right text-ink-300">{h.avgBps ? speed(h.avgBps) : "—"}</td>
-                    <td className="hidden md:table-cell py-2.5 text-right text-ink-300">{when(h.finishedAtMs)}</td>
-                    <td className="py-2.5 pr-1 md:pr-3 text-right md:whitespace-nowrap">
+          <Empty title="No history yet" body="Finished and failed downloads are listed here." />
+        )
+      ) : (
+        <table className="w-full table-fixed text-left">
+          <thead className="text-xs text-muted max-md:sr-only">
+            <tr>
+              <th scope="col" className="py-2 font-medium">File</th>
+              <th scope="col" className="py-2 font-medium md:w-32">Status</th>
+              <th scope="col" className="py-2 text-right font-medium md:w-24">Size</th>
+              <th scope="col" className="py-2 text-right font-medium md:w-32">Average speed</th>
+              <th scope="col" className="py-2 text-right font-medium md:w-24">When</th>
+              <th scope="col" className="md:w-24">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((h) => {
+              const live = h.downloadId ? byId[h.downloadId] : undefined;
+              const name = basename(h.finalPath) || displayUrl(h.url);
+              return (
+                <tr key={h.id} className="num border-t border-line text-muted max-md:grid max-md:grid-cols-[auto_auto_1fr_auto] max-md:items-center max-md:gap-x-4 max-md:py-2.5" data-testid="history-row">
+                  <td className="md:py-2.5 md:pr-6 max-md:col-span-3">
+                    <p className="truncate text-left text-base font-medium text-fg" title={h.finalPath ?? h.url} dir="auto">
+                      {name}
+                    </p>
+                    {h.error && <p className="truncate text-xs text-bad" title={h.error}>{h.error}</p>}
+                  </td>
+                  <td className="max-md:row-start-2 max-md:text-xs">
+                    <StatusText state={h.state} />
+                  </td>
+                  <td className="text-right max-md:row-start-2 max-md:text-xs">{h.bytes ? bytes(h.bytes) : "—"}</td>
+                  <td className="text-right max-md:hidden">{h.avgBps ? speed(h.avgBps) : "—"}</td>
+                  <td className="text-right max-md:row-start-2 max-md:text-left max-md:text-xs">{when(h.finishedAtMs)}</td>
+                  <td className="max-md:col-start-4 max-md:row-span-2 max-md:row-start-1">
+                    <div className="flex justify-end">
                       {h.state === "completed" && live && (
                         <IconButton label="Show in folder" onClick={() => api.openPath(live.id, true).catch(fail("open"))}>
-                          <HistoryIcon size={15} />
+                          <FolderOpen size={18} />
                         </IconButton>
                       )}
                       {h.state === "failed" && (
@@ -74,7 +82,7 @@ export function HistoryView() {
                               .catch(fail("retry"))
                           }
                         >
-                          <RotateCcw size={15} />
+                          <RotateCcw size={18} />
                         </IconButton>
                       )}
                       <IconButton
@@ -86,16 +94,16 @@ export function HistoryView() {
                             .catch(fail("remove entry"))
                         }
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={18} />
                       </IconButton>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </Panel>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
     </>
   );
 }

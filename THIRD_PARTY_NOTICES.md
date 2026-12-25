@@ -1,5 +1,10 @@
 # Third-party software in the installers and APKs
 
+## Interface
+
+The interface uses the typeface Archivo (SIL Open Font License 1.1,
+<https://github.com/Omnibus-Type/Archivo>).
+
 ## Windows
 
 VELOCITY itself is MIT licensed (see `LICENSE`). The installers published on

@@ -26,7 +26,10 @@ async fn velocity(app: tauri::AppHandle, cmd: String, args: Value, core: State<'
         return r;
     }
     #[cfg(desktop)]
-    let _ = app;
+    if cmd == "window_theme" {
+        desktop::set_theme(&app, args["theme"].as_str().unwrap_or_default());
+        return Ok(Value::Null);
+    }
     core.0.dispatch(&cmd, args).await
 }
 

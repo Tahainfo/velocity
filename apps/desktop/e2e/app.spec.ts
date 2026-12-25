@@ -33,6 +33,24 @@ test("settings persist and unlock local test server", async ({ page }) => {
   await expect(page.locator("#maxConcurrentDownloads")).toHaveValue("2");
 });
 
+test("light theme is applied, kept after a restart, and can be undone", async ({ page }) => {
+  await page.goto(APP);
+  const light = () => page.evaluate(() => document.documentElement.classList.contains("light"));
+  expect(await light()).toBe(false);
+  for (const theme of ["light", "dark"]) {
+    await nav(page, "Settings");
+    await page.getByLabel("Theme").selectOption(theme);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect.poll(light).toBe(theme === "light");
+    // before the engine has answered, so without a flash of the other theme
+    await page.route("**/invoke/get_settings**", (r) => r.abort());
+    await page.reload();
+    expect(await light()).toBe(theme === "light");
+    await page.unroute("**/invoke/get_settings**");
+    await page.reload();
+  }
+});
+
 test("every screen renders", async ({ page }) => {
   await page.goto(APP);
   for (const [nav_, heading] of [

@@ -126,6 +126,12 @@ export async function pickFolder(defaultPath?: string): Promise<string | null> {
   return typeof r === "string" ? r : null;
 }
 
+/** Title bar on the desktop, system bars on a phone. Not needed in a browser. */
+export async function setWindowTheme(theme: string, light: boolean): Promise<void> {
+  if (!isTauri) return;
+  await transport.invoke("window_theme", { theme, light }).catch((e) => console.warn("window theme", e));
+}
+
 export const isAndroid = /Android/i.test(navigator.userAgent);
 export const canPickFolder = isTauri && !isAndroid;
 export const canReceiveShares = isTauri && isAndroid;

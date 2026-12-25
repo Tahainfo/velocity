@@ -3,7 +3,7 @@
 ```
 ┌──────────────────────────── apps/desktop ─────────────────────────────┐
 │ React + TypeScript UI (Vite, Tailwind v4, Zustand, TanStack Query,    │
-│ Zod, React Hook Form, Radix, Motion, Recharts)                         │
+│ Zod, React Hook Form, Radix)                                           │
 │   src/lib/ipc.ts ── one typed transport, zod-validated responses       │
 │        │ Tauri: invoke("velocity", {cmd,args}) + events                │
 │        │ Dev/e2e: velocity-bridge over 127.0.0.1 HTTP + SSE            │

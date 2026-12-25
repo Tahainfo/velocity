@@ -78,6 +78,10 @@ pub extern "system" fn Java_com_velocity_downloader_MainActivity_sharedArrived<'
 /// Commands that Android answers itself, or that must wait for the tools.
 pub async fn before_dispatch(app: &AppHandle, cmd: &str, args: &Value) -> Option<Result<Value, AppError>> {
     match cmd {
+        "window_theme" => {
+            let r = app.state::<Native>().0.run_mobile_plugin_async::<Value>("setTheme", args.clone()).await;
+            Some(r.map(|_| Value::Null).map_err(|e| AppError::new("io", e.to_string())))
+        }
         "shared_url_done" => {
             let r = app.state::<Native>().0.run_mobile_plugin_async::<Value>("sharedDone", args.clone()).await;
             Some(r.map(|_| Value::Null).map_err(|e| AppError::new("io", e.to_string())))

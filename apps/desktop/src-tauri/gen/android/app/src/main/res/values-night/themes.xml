@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- VELOCITY is always dark -->
+    <!-- Dark until MainActivity.showTheme applies the theme chosen in the app -->
     <style name="Theme.velocity_desktop" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
     </style>

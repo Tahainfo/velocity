@@ -1,16 +1,24 @@
 import { useMemo, useState } from "react";
-import { FolderOpen, Inbox, Pause, Play } from "lucide-react";
-import { PageHeader } from "@/app/App";
+import { FolderOpen, Pause, Play } from "lucide-react";
 import { AddUrlBar } from "@/components/AddUrlBar";
 import { DownloadRow } from "@/components/DownloadRow";
-import { Button, Empty, Panel } from "@/components/ui/primitives";
+import { PageHeader } from "@/components/PageHeader";
+import { Button, Empty } from "@/components/ui/primitives";
 import { cn } from "@/lib/format";
+import type { DownloadView } from "@/lib/schemas";
 import { api } from "@/services/api";
 import { isRunning, useDownloads } from "@/stores/downloads";
 import { errorText, useUi } from "@/stores/ui";
 
-const FILTERS = ["all", "active", "queued", "paused", "completed", "failed"] as const;
-type Filter = (typeof FILTERS)[number];
+const FILTERS = {
+  all: () => true,
+  active: (d) => isRunning(d.state),
+  queued: (d) => d.state === "queued",
+  paused: (d) => d.state === "paused",
+  completed: (d) => d.state === "completed",
+  failed: (d) => d.state === "failed" || d.state === "cancelled",
+} satisfies Record<string, (d: DownloadView) => boolean>;
+type Filter = keyof typeof FILTERS;
 
 export function Downloads() {
   const byId = useDownloads((s) => s.byId);
@@ -18,33 +26,8 @@ export function Downloads() {
   const toast = useUi((s) => s.toast);
   const [filter, setFilter] = useState<Filter>("all");
 
-  const list = useMemo(() => {
-    const all = Object.values(byId).sort((a, b) => b.createdAtMs - a.createdAtMs || b.queuePosition - a.queuePosition);
-    return all.filter((d) => {
-      switch (filter) {
-        case "all":
-          return true;
-        case "active":
-          return isRunning(d.state);
-        case "failed":
-          return d.state === "failed" || d.state === "cancelled";
-        default:
-          return d.state === filter;
-      }
-    });
-  }, [byId, filter]);
-
-  const counts = useMemo(() => {
-    const all = Object.values(byId);
-    return {
-      all: all.length,
-      active: all.filter((d) => isRunning(d.state)).length,
-      queued: all.filter((d) => d.state === "queued").length,
-      paused: all.filter((d) => d.state === "paused").length,
-      completed: all.filter((d) => d.state === "completed").length,
-      failed: all.filter((d) => d.state === "failed" || d.state === "cancelled").length,
-    } satisfies Record<Filter, number>;
-  }, [byId]);
+  const all = useMemo(() => Object.values(byId).sort((a, b) => b.createdAtMs - a.createdAtMs || b.queuePosition - a.queuePosition), [byId]);
+  const list = all.filter(FILTERS[filter]);
 
   const bulk = (f: () => Promise<unknown>) => () => f().catch((e) => toast({ kind: "error", title: "Action failed", body: errorText(e) }));
 
@@ -52,44 +35,39 @@ export function Downloads() {
     <>
       <PageHeader
         title="Downloads"
-        sub="Every transfer, live"
         actions={
           <>
             <Button size="sm" onClick={bulk(api.pauseAll)}>
-              <Pause size={14} /> Pause all
+              <Pause size={15} aria-hidden /> Pause all
             </Button>
             <Button size="sm" onClick={bulk(api.resumeAll)}>
-              <Play size={14} /> Resume all
+              <Play size={15} aria-hidden /> Resume all
             </Button>
             <Button size="sm" variant="ghost" onClick={bulk(api.openFolder)}>
-              <FolderOpen size={14} /> Folder
+              <FolderOpen size={15} aria-hidden /> Folder
             </Button>
           </>
         }
       />
-      <Panel className="p-4 mb-4">
-        <AddUrlBar />
-      </Panel>
-      <div className="flex gap-1 mb-3 overflow-x-auto" role="tablist">
-        {FILTERS.map((f) => (
+      <AddUrlBar />
+      <div className="no-bar -mx-4 flex gap-1 overflow-x-auto px-4 md:mx-0 md:px-0" role="group" aria-label="Show">
+        {(Object.keys(FILTERS) as Filter[]).map((f) => (
           <button
             key={f}
-            role="tab"
-            aria-selected={filter === f}
+            aria-pressed={filter === f}
             onClick={() => setFilter(f)}
-            className={cn("h-9 md:h-8 px-3 shrink-0 rounded-lg text-[13px] capitalize transition-colors", filter === f ? "bg-ink-750 text-ink-100 border border-ink-600" : "text-ink-300 hover:text-ink-100")}
+            className={cn(
+              "h-11 shrink-0 border-b-2 px-3 capitalize transition-colors first:pl-0 focus-visible:-outline-offset-2",
+              filter === f ? "border-brand font-semibold text-fg" : "border-transparent text-muted hover:text-fg",
+            )}
           >
-            {f} <span className="num text-ink-400 ml-1">{counts[f]}</span>
+            {f} <span className="num ml-0.5 text-xs text-quiet">{all.filter(FILTERS[f]).length}</span>
           </button>
         ))}
       </div>
-      <Panel>
-        {list.length ? (
-          list.map((d) => <DownloadRow key={d.id} d={d} />)
-        ) : (
-          <Empty icon={<Inbox size={20} />} title={loaded ? "Nothing here" : "Loading…"} body={loaded ? "Downloads matching this filter will show up here." : undefined} />
-        )}
-      </Panel>
+      {list.length
+        ? list.map((d) => <DownloadRow key={d.id} d={d} />)
+        : loaded && <Empty title={all.length ? `No ${filter} downloads` : "No downloads yet"} body={all.length ? undefined : "Paste a link above to start."} action={all.length > 0 && <Button size="sm" onClick={() => setFilter("all")}>Show all</Button>} />}
     </>
   );
 }

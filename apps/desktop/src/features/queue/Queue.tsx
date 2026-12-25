@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, ListOrdered, Pause, Play } from "lucide-react";
+import { ArrowDown, ArrowUp, Pause, Play } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { PageHeader } from "@/app/App";
-import { Button, Empty, IconButton, Panel, SectionTitle, Select, StateBadge } from "@/components/ui/primitives";
-import { bytes, displayUrl } from "@/lib/format";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusText } from "@/components/Status";
+import { Button, Checkbox, Empty, IconButton, Select } from "@/components/ui/primitives";
+import { bytes } from "@/lib/format";
 import { api } from "@/services/api";
 import { displayName, sortQueue, useDownloads } from "@/stores/downloads";
 import { errorText, useUi } from "@/stores/ui";
@@ -55,70 +56,76 @@ export function Queue() {
     <>
       <PageHeader
         title="Queue"
-        sub="Order and priority decide what starts next"
+        sub="The order decides what starts next. Select downloads to change several at once."
         actions={
-          <div className="flex items-center gap-2 text-sm text-ink-300">
-            <label htmlFor="concurrency">Simultaneous downloads</label>
-            <Select id="concurrency" disabled={!settings.data} value={settings.data?.maxConcurrentDownloads ?? 3} onChange={(e) => void setConcurrency(Number(e.target.value))} className="h-9 w-20">
-              {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
+          <div className="flex items-center gap-3">
+            <label htmlFor="concurrency" className="text-muted">
+              Simultaneous downloads
+            </label>
+            <Select id="concurrency" disabled={!settings.data} value={settings.data?.maxConcurrentDownloads ?? 3} onChange={(e) => void setConcurrency(Number(e.target.value))} className="w-20">
+              {[...new Set([1, 2, 3, 4, 5, 6, 8, 10, settings.data?.maxConcurrentDownloads ?? 3])]
+                .sort((a, b) => a - b)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
             </Select>
           </div>
         }
       />
       {selected.size > 0 && (
-        <Panel className="p-3 mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-sm text-ink-300 px-2">{selected.size} selected</span>
+        <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-raised p-2 pl-4" role="group" aria-label="Selected downloads">
+          <span className="num mr-auto font-semibold">{selected.size} selected</span>
           <Button size="sm" onClick={() => void batch(api.resume)}>
-            <Play size={14} /> Start
+            <Play size={15} aria-hidden /> Start
           </Button>
           <Button size="sm" onClick={() => void batch(api.pause)}>
-            <Pause size={14} /> Hold
+            <Pause size={15} aria-hidden /> Hold
           </Button>
           <Button size="sm" onClick={() => void batch((id) => api.setPriority(id, 5))}>
-            <ChevronsUp size={14} /> High priority
+            High priority
           </Button>
           <Button size="sm" onClick={() => void batch((id) => api.setPriority(id, 0))}>
             Normal
           </Button>
           <Button size="sm" onClick={() => void batch((id) => api.setPriority(id, -5))}>
-            <ChevronsDown size={14} /> Low
+            Low
           </Button>
-        </Panel>
-      )}
-      <Panel>
-        <div className="px-5 pt-4">
-          <SectionTitle>Pending and running ({queue.length})</SectionTitle>
         </div>
-        {queue.length === 0 ? (
-          <Empty icon={<ListOrdered size={20} />} title="Queue is empty" body="Queued, paused and running downloads appear here." />
-        ) : (
-          <ul>
-            {queue.map((d, i) => (
-              <li key={d.id} className="flex flex-wrap md:flex-nowrap items-center gap-x-3 gap-y-1 px-4 md:px-5 py-2.5 border-t border-ink-700/60" data-testid="queue-row">
-                <input type="checkbox" checked={selected.has(d.id)} onChange={() => toggle(d.id)} aria-label={`Select ${displayName(d)}`} className="accent-volt-500 h-4 w-4" />
-                <span className="num text-xs text-ink-400 w-6 text-right">{i + 1}</span>
-                <div className="min-w-0 flex-1 basis-[70%] md:basis-0">
-                  <p className="truncate text-sm font-medium">{displayName(d)}</p>
-                  <p className="truncate text-xs text-ink-400">{displayUrl(d.url)}</p>
+      )}
+      {queue.length === 0 ? (
+        <Empty title="The queue is empty" body="Waiting, paused and running downloads appear here." />
+      ) : (
+        <ul>
+          {queue.map((d, i) => (
+            <li key={d.id} className="flex items-center gap-x-3 border-t border-line py-2 md:gap-x-4" data-testid="queue-row">
+              <label className="-my-1 grid size-11 shrink-0 cursor-pointer place-items-center md:size-9">
+                <Checkbox checked={selected.has(d.id)} onChange={() => toggle(d.id)} aria-label={`Select ${displayName(d)}`} />
+              </label>
+              <span className="num wide w-5 shrink-0 text-right font-semibold text-quiet">{i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-left text-base font-medium" title={displayName(d)} dir="auto">
+                  {displayName(d)}
+                </p>
+                <div className="num mt-0.5 flex flex-wrap items-center gap-x-4 text-xs text-muted">
+                  <StatusText state={d.state} />
+                  {d.totalBytes != null && <span>{bytes(d.totalBytes)}</span>}
+                  {d.priority !== 0 && <span className="font-semibold text-fg">{d.priority > 0 ? "High priority" : "Low priority"}</span>}
                 </div>
-                {d.priority !== 0 && <span className={`text-[11px] font-semibold ${d.priority > 0 ? "text-volt-300" : "text-ink-400"}`}>{d.priority > 0 ? "HIGH" : "LOW"}</span>}
-                <span className="num text-xs text-ink-300 ml-auto md:ml-0 md:w-20 text-right">{bytes(d.totalBytes)}</span>
-                <StateBadge state={d.state} />
+              </div>
+              <div className="flex shrink-0">
                 <IconButton label="Move up" disabled={i === 0} onClick={() => void move(i, -1)}>
-                  <ArrowUp size={15} />
+                  <ArrowUp size={18} />
                 </IconButton>
                 <IconButton label="Move down" disabled={i === queue.length - 1} onClick={() => void move(i, 1)}>
-                  <ArrowDown size={15} />
+                  <ArrowDown size={18} />
                 </IconButton>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

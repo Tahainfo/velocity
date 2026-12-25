@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
@@ -33,6 +34,9 @@ class ScanArgs { lateinit var path: String }
 
 @InvokeArg
 class SharedDoneArgs { var id: Int = 0 }
+
+@InvokeArg
+class ThemeArgs { var light: Boolean = false }
 
 /** What the Rust side asks of Android. The web page cannot call it. */
 @TauriPlugin
@@ -101,6 +105,15 @@ class VelocityPlugin(private var activity: Activity) : Plugin(activity) {
   fun scan(invoke: Invoke) {
     val path = File(invoke.parseArgs(ScanArgs::class.java).path).canonicalPath
     MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
+    invoke.resolve()
+  }
+
+  /** The system bars follow the theme of the page, also at the next start. */
+  @Command
+  fun setTheme(invoke: Invoke) {
+    val light = invoke.parseArgs(ThemeArgs::class.java).light
+    context.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putBoolean("light", light).apply()
+    activity.runOnUiThread { showTheme(activity) }
     invoke.resolve()
   }
 
