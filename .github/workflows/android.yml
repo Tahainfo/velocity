@@ -1,12 +1,11 @@
-name: Android
+name: Stress
 
 # Builds the APKs and tests the app on Android emulators. For a "v*" tag they are
 # then added to that release, if they are signed with the permanent key.
 on:
   workflow_dispatch:
   push:
-    branches: [main, android]
-    tags: ["v*"]
+    branches: [stress]
     paths-ignore: ["docs/**", "*.md"]
   pull_request:
     paths-ignore: ["docs/**", "*.md"]
@@ -20,12 +19,16 @@ concurrency:
 
 jobs:
   build:
-    name: Build APKs
+    name: Build ${{ matrix.ref }}
     runs-on: ubuntu-latest
+    strategy:
+      matrix: { ref: [OLD, NEW] }
     outputs:
       permanent: ${{ steps.key.outputs.permanent }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref == 'OLD' && 'e62ab89a7003881d4d1325d2b721db7ee7d7294c' || '3317c6248b0ed3421983d0b854418089979e1b8a' }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
@@ -72,52 +75,34 @@ jobs:
       - name: Debug build for the emulator
         working-directory: apps/desktop
         run: pnpm tauri android build --ci --debug --apk --target x86_64 --split-per-abi
-      - name: Release builds
-        working-directory: apps/desktop
-        run: pnpm tauri android build --ci --apk --target aarch64 armv7 x86_64 --split-per-abi
-      - name: Collect the APKs
-        run: |
-          mkdir apks
-          V=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
-          O=apps/desktop/src-tauri/gen/android/app/build/outputs/apk
-          find $O -name '*.apk' | xargs ls -l
-          cp $O/x86_64/debug/*.apk apks/test-debug-x86_64.apk
-          cp $O/arm64/release/*.apk "apks/VELOCITY_${V}_android_arm64-v8a.apk"
-          cp $O/arm/release/*.apk "apks/VELOCITY_${V}_android_armeabi-v7a.apk"
-          cp $O/x86_64/release/*.apk "apks/VELOCITY_${V}_android_x86_64.apk"
-          B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          for f in apks/*.apk; do echo "== $f"; $B/aapt2 dump badging "$f" | grep -E "^package|sdkVersion|native-code"; $B/apksigner verify --print-certs "$f" | head -2; done
+      - run: mkdir apks && cp apps/desktop/src-tauri/gen/android/app/build/outputs/apk/x86_64/debug/*.apk apks/test-debug-x86_64.apk
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP"/velocity.* apps/desktop/src-tauri/gen/android/keystore.properties
-      - uses: actions/upload-artifact@v4
-        with:
-          name: VELOCITY-android-arm64
-          path: apks/*_arm64-v8a.apk
-          compression-level: 0
       - run: cargo build -p velocity-bench-server
       - run: cp target/debug/velocity-bench-server apks/
       - uses: actions/upload-artifact@v4
         with:
-          name: velocity-android
+          name: velocity-android-${{ matrix.ref }}
           path: apks/*
           compression-level: 0
 
   emulator:
-    name: Emulator (API ${{ matrix.api }}, round ${{ matrix.round }})
+    name: ${{ matrix.ref }} API ${{ matrix.api }}.${{ matrix.round }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 36]
+        ref: [OLD, NEW]
+        api: [36]
         round: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: velocity-android
+          name: velocity-android-${{ matrix.ref }}
           path: apks
       - uses: actions/setup-node@v4
         with:
@@ -145,43 +130,4 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           disable-animations: true
-          script: node tools/android/emulator-test.mjs apks/test-debug-x86_64.apk 18090 apks/VELOCITY_*_android_x86_64.apk
-      - name: Contact sheet of the screenshots (in the log, for review without a download)
-        if: always()
-        working-directory: android-results
-        run: |
-          sudo apt-get install -y imagemagick > /dev/null
-          montage *.png -resize 300x -tile 7x -geometry +4+4 -background '#444' -label '%f' -quality 60 sheet.jpg
-          convert 01-home.png -crop x260+0+0 +repage a.png; convert 0*-launcher.png -crop x260+0+0 +repage b.png
-          convert a.png b.png -append -resize 800x -quality 70 bars.jpg; rm a.png b.png
-          echo "BARS-BEGIN"; base64 -w 200 bars.jpg; echo "BARS-END"
-          echo "SHEET-BEGIN"; base64 -w 200 sheet.jpg; echo "SHEET-END"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: android-results-api${{ matrix.api }}-${{ matrix.round }}
-          path: android-results
-
-  publish:
-    name: Add the APKs to the release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, emulator]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - if: needs.build.outputs.permanent != 'true'
-        run: |
-          echo "::error::The ANDROID_SIGNING secret is missing. An APK with a temporary key could never be updated, so it is not published. See docs/ANDROID.md."
-          exit 1
-      - uses: actions/download-artifact@v4
-        with:
-          name: velocity-android
-          path: apks
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          cd apks
-          sha256sum VELOCITY_*.apk > SHA256SUMS-android.txt
-          gh release upload "$GITHUB_REF_NAME" VELOCITY_*.apk SHA256SUMS-android.txt --clobber
+          script: node tools/android/stress.mjs apks/test-debug-x86_64.apk 18090
