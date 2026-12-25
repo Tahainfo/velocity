@@ -4425,7 +4425,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "velocity-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytes",
  "cpu-time",
@@ -4454,7 +4454,7 @@ dependencies = [
 
 [[package]]
 name = "velocity-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rand 0.8.8",
  "serde",
@@ -4465,7 +4465,7 @@ dependencies = [
 
 [[package]]
 name = "velocity-desktop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "jni",
  "serde",
@@ -4485,7 +4485,7 @@ dependencies = [
 
 [[package]]
 name = "velocity-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4503,7 +4503,7 @@ dependencies = [
 
 [[package]]
 name = "velocity-extractor"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4517,7 +4517,7 @@ dependencies = [
 
 [[package]]
 name = "velocity-media"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "reqwest 0.12.28",
@@ -4533,7 +4533,7 @@ dependencies = [
 
 [[package]]
 name = "velocity-network"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "hyper",
  "reqwest 0.12.28",
@@ -4546,7 +4546,7 @@ dependencies = [
 
 [[package]]
 name = "velocity-storage"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rusqlite",
  "serde",

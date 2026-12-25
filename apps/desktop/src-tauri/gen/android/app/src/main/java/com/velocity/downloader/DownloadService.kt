@@ -96,7 +96,7 @@ class DownloadService : Service() {
 
   private fun base(channel: String, title: String, text: String) =
     NotificationCompat.Builder(this, channel)
-      .setSmallIcon(R.drawable.ic_download)
+      .setSmallIcon(R.drawable.ic_notification)
       .setContentTitle(title)
       .setContentText(text)
       .setContentIntent(

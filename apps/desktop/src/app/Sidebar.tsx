@@ -1,4 +1,5 @@
 import { Chart } from "@/components/Chart";
+import { Mark } from "@/components/Mark";
 import { cn, speed } from "@/lib/format";
 import { useDownloads } from "@/stores/downloads";
 import { useUi } from "@/stores/ui";
@@ -26,7 +27,10 @@ export function Sidebar() {
   const running = useRunningCount();
   return (
     <aside className="hidden h-full w-[216px] shrink-0 flex-col border-r border-line bg-surface md:flex">
-      <p className="px-6 pb-5 pt-6 text-lg font-extrabold leading-none tracking-tight [font-stretch:125%]">VELOCITY</p>
+      <p className="flex items-center gap-2.5 px-6 pb-5 pt-6 text-lg font-extrabold leading-none tracking-tight [font-stretch:125%]">
+        <Mark className="h-5 shrink-0 text-brand" />
+        VELOCITY
+      </p>
       <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3" aria-label="Main">
         {MAIN.map((n) => (
           <Item key={n.id} {...n} count={n.id === "downloads" ? running : undefined} />

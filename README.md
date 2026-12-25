@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" alt="" width="96">
+
 # VELOCITY
 
 **A fast, crash-safe download manager for Windows and Android, with video support built in.**
@@ -87,7 +89,7 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 
 ## Install
 
-> **Status: 0.3.0, pre-release.** The automated tests run on Windows and Linux for every change. Version 0.1.0 was also validated on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads; version 0.2.0 was checked there with a real 7-video YouTube playlist. See the [validation report](docs/WINDOWS_VALIDATION.md).
+> **Status: 0.4.0, pre-release.** The automated tests run on Windows and Linux for every change. Version 0.1.0 was also validated on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads; version 0.2.0 was checked there with a real 7-video YouTube playlist. See the [validation report](docs/WINDOWS_VALIDATION.md).
 >
 > **Android:** new in 0.3.0. Every change is tested on Android 14 and 16 emulators. An earlier build was also tried on one real phone. See [VELOCITY on Android](docs/ANDROID.md).
 
