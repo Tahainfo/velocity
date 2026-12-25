@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 
@@ -29,6 +30,19 @@ ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
 SKIP = (".a", ".la", ".pc", ".h")
 
 APP = pathlib.Path(__file__).resolve().parents[2] / "apps/desktop/src-tauri/gen/android/app/src/main"
+
+
+def get(url: str) -> bytes:
+    """Busy servers answer 429 or 503 now and then: wait and ask again."""
+    for wait in (10, 20, 40, 80, None):
+        try:
+            return urllib.request.urlopen(url, timeout=60).read()
+        except OSError as e:
+            if wait is None:
+                raise
+            print(f"{url}: {e}, again in {wait} s")
+            time.sleep(wait)
+    raise AssertionError
 
 
 def repack(src: pathlib.Path, dst: pathlib.Path) -> None:
@@ -74,13 +88,12 @@ def licenses(work: pathlib.Path) -> None:
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         (out / name).write_bytes((root / name).read_bytes())
     url = "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/THIRD_PARTY_LICENSES.txt"
-    (out / "YT-DLP-THIRD-PARTY-LICENSES.txt").write_bytes(urllib.request.urlopen(url, timeout=60).read())
+    (out / "YT-DLP-THIRD-PARTY-LICENSES.txt").write_bytes(get(url))
 
 
 def fetch_ytdlp() -> None:
-    get = lambda name: urllib.request.urlopen(YTDLP + name, timeout=60).read()
-    data = get("yt-dlp")
-    sums = dict(reversed(line.split()) for line in get("SHA2-256SUMS").decode().splitlines() if line.strip())
+    data = get(YTDLP + "yt-dlp")
+    sums = dict(reversed(line.split()) for line in get(YTDLP + "SHA2-256SUMS").decode().splitlines() if line.strip())
     if hashlib.sha256(data).hexdigest() != sums["yt-dlp"]:
         sys.exit("yt-dlp: checksum mismatch")
     (APP / "assets").mkdir(exist_ok=True)

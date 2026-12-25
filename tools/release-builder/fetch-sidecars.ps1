@@ -13,6 +13,9 @@ param(
   [string] $Triple = "x86_64-pc-windows-msvc"
 )
 $ErrorActionPreference = "Stop"
+# busy servers answer 429 or 503 now and then
+$PSDefaultParameterValues["Invoke-WebRequest:MaximumRetryCount"] = 6
+$PSDefaultParameterValues["Invoke-WebRequest:RetryIntervalSec"] = 15
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 $tmp = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP "velocity-sidecars")
 
