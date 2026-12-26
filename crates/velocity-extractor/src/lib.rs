@@ -46,6 +46,8 @@ pub enum ExtractError {
     NotStarted,
     #[error("the site refused the request (HTTP 403)")]
     Refused,
+    #[error("the site refused the request and seems to accept only browsers")]
+    BrowserOnly,
     #[error("the site is limiting requests (HTTP 429); try again later")]
     RateLimited,
     #[error("network error: {0}")]
@@ -73,6 +75,7 @@ impl ExtractError {
             Self::Unavailable => "unavailable",
             Self::NotStarted => "not_started",
             Self::Refused => "refused",
+            Self::BrowserOnly => "browser_only",
             Self::RateLimited => "rate_limited",
             Self::Network(_) => "network",
             Self::Timeout => "timeout",
@@ -82,13 +85,22 @@ impl ExtractError {
     }
 }
 
+fn is_warning(line: &str) -> bool {
+    line.trim_start().starts_with("WARNING")
+}
+
 /// The last yt-dlp error line without the parts meant for bug reports.
 fn error_line(stderr: &str) -> String {
     let line = stderr
         .lines()
         .rev()
         .find(|l| l.contains("ERROR"))
-        .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
+        .or_else(|| {
+            stderr
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty() && !is_warning(l))
+        })
         .unwrap_or("")
         .trim();
     let line = line.strip_prefix("ERROR:").unwrap_or(line).trim();
@@ -111,7 +123,8 @@ pub fn classify_stderr(stderr: &str) -> ExtractError {
     // well contain words such as "drm" or "login".
     let errors: Vec<&str> = stderr.lines().filter(|l| l.contains("ERROR")).collect();
     let text = if errors.is_empty() {
-        stderr.to_string()
+        let other: Vec<&str> = stderr.lines().filter(|l| !is_warning(l)).collect();
+        other.join("\n")
     } else {
         errors.join("\n")
     };
@@ -127,7 +140,15 @@ pub fn classify_stderr(stderr: &str) -> ExtractError {
         s.split(|c: char| !c.is_ascii_alphanumeric())
             .any(|t| t == w)
     };
-    if has(&[
+    // The one warning that counts: yt-dlp wanted to appear as a browser for this
+    // site and could not (it lacks curl_cffi, as on Android). 410 is included
+    // because some sites answer so instead of 403.
+    let no_browser = stderr
+        .lines()
+        .any(|l| is_warning(l) && l.contains("no impersonate target is available"));
+    if no_browser && has(&["http error 403", "http error 410"]) {
+        ExtractError::BrowserOnly
+    } else if has(&[
         "unsupported url",
         "no video formats found",
         "no media found",
@@ -612,7 +633,10 @@ pub struct WarmProbe {
 impl ExtractError {
     /// The short route to YouTube may fail where the full one works.
     fn may_need_full_route(&self) -> bool {
-        matches!(self, Self::Failed(_) | Self::Refused | Self::Unavailable)
+        matches!(
+            self,
+            Self::Failed(_) | Self::Refused | Self::BrowserOnly | Self::Unavailable
+        )
     }
 }
 
@@ -649,7 +673,8 @@ impl YtDlp {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .args(["--ignore-config", "--no-warnings", "--color", "never"]);
+            // warnings stay on: `classify_stderr` needs one of them
+            .args(["--ignore-config", "--color", "never"]);
         #[cfg(windows)]
         {
             // CREATE_NO_WINDOW: no console flashing up from the GUI app
@@ -1090,6 +1115,40 @@ mod tests {
             classify_stderr("ERROR: [x] 1: Something broke; please report this issue on https://github.com/yt-dlp"),
             ExtractError::Failed("[x] 1: Something broke".into())
         );
+    }
+
+    /// What yt-dlp 2026.12.12 printed on a phone and on a PC without
+    /// `curl_cffi`; only the name of the site and the id are changed.
+    const NO_TARGET: &str = "WARNING: [Example] The extractor is attempting impersonation, but no impersonate target is available. If you encounter errors, then see  https://github.com/yt-dlp/yt-dlp#impersonation  for information on installing the required dependencies";
+    const FORBIDDEN: &str = "ERROR: [Example] 123: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)";
+    const GONE: &str = "ERROR: [Example] 123: Unable to download webpage: HTTP Error 410: Gone (caused by <HTTPError 410: Gone>)";
+
+    #[test]
+    fn refusal_without_impersonation_has_its_own_error() {
+        for error in [FORBIDDEN, GONE] {
+            let e = classify_stderr(&format!("{NO_TARGET}\n{error}\n"));
+            assert_eq!(e.code(), "browser_only", "{error}");
+        }
+        // both are needed: the warning and the refusal
+        assert_eq!(classify_stderr(FORBIDDEN), ExtractError::Refused);
+        assert_eq!(classify_stderr(GONE), ExtractError::Unavailable);
+        let other = "ERROR: [Example] 123: Unable to download webpage: HTTP Error 404: Not Found";
+        assert_eq!(
+            classify_stderr(&format!("{NO_TARGET}\n{other}")),
+            ExtractError::Unavailable
+        );
+        assert!(matches!(
+            classify_stderr(&format!(
+                "{NO_TARGET}\nERROR: [Example] 123: Unable to download webpage: timed out"
+            )),
+            ExtractError::Network(_)
+        ));
+    }
+
+    #[test]
+    fn a_warning_alone_is_not_the_reason() {
+        let e = classify_stderr("WARNING: [Example] Sign in to get more formats\nkilled");
+        assert_eq!(e, ExtractError::Failed("killed".into()));
     }
 
     #[test]

@@ -176,6 +176,30 @@ test("a web page is explained instead of failing silently", async ({ page }) => 
   await expect(page.getByLabel("Video URL")).toHaveValue(`${SRV}/file/1000?seed=9`);
 });
 
+test("a site that accepts only browsers: the phone points to the Windows version", async ({ browser }) => {
+  const phone = "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
+  for (const [name, userAgent, hint] of [["phone", phone, "The Windows version of VELOCITY may be able to open this link."], ["desktop", undefined, "The yt-dlp that comes with VELOCITY may be able to open this link."]] as const) {
+    for (const theme of ["dark", "light"]) {
+      const context = await browser.newContext({ userAgent, viewport: name === "phone" ? { width: 360, height: 740 } : { width: 1360, height: 860 } });
+      const page = await context.newPage();
+      await page.route("**/invoke/media_probe**", (route) =>
+        route.fulfill({ status: 400, json: { code: "browser_only", message: "the site refused the request and seems to accept only browsers" } }),
+      );
+      await page.goto(APP);
+      await page.getByRole("navigation", { name: name === "phone" ? "Tabs" : "Main" }).getByRole("button", { name: "Video" }).click();
+      await page.getByLabel("Video URL").fill("https://site.example/video/1");
+      await page.getByRole("button", { name: "Inspect" }).click();
+      const box = page.getByTestId("media-error");
+      await expect(box).toContainText("This site refused VELOCITY");
+      await expect(box).toContainText(hint);
+      await page.evaluate((light) => document.documentElement.classList.toggle("light", light), theme === "light");
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `test-results/browser-only-${name}-${theme}.png` });
+      await context.close();
+    }
+  }
+});
+
 test("UI stays responsive under concurrent downloads", async ({ page }) => {
   await page.goto(APP);
   await nav(page, "Queue");

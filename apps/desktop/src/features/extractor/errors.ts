@@ -1,3 +1,5 @@
+import { isAndroid } from "@/lib/ipc";
+
 /** Title and advice for each backend error code of `media_probe`. */
 const HELP: Record<string, { title: string; hint?: string }> = {
   ytdlp_missing: { title: "yt-dlp is not installed" },
@@ -12,6 +14,12 @@ const HELP: Record<string, { title: string; hint?: string }> = {
   unavailable: { title: "Content unavailable", hint: "Open the link in a browser to check that it still works." },
   not_started: { title: "Not started yet" },
   refused: { title: "The site refused the request", hint: "It may only allow browsers, or block your network. Trying again later sometimes works." },
+  browser_only: {
+    title: "This site refused VELOCITY",
+    hint: isAndroid
+      ? "The Windows version of VELOCITY may be able to open this link."
+      : "The yt-dlp that comes with VELOCITY may be able to open this link. If you set another one in Settings, clear its path and try again.",
+  },
   rate_limited: { title: "Too many requests" },
   network: { title: "Connection problem", hint: "Check your internet connection and the address, then try again." },
   timeout: { title: "The site did not answer in time", hint: "Try again in a moment." },

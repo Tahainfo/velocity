@@ -301,3 +301,30 @@ async fn dead_warm_probe_is_replaced() {
     };
     assert_eq!(v.title, "http://127.0.0.1/v");
 }
+
+/// The warning about impersonation must get from yt-dlp to the error code. A
+/// stand-in program answers like yt-dlp, which hides it after `--no-warnings`.
+#[cfg(unix)]
+#[tokio::test]
+async fn missing_impersonation_is_recognised_from_a_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("yt-dlp");
+    std::fs::write(
+        &exe,
+        r#"#!/bin/sh
+case " $* " in *" --no-warnings "*) ;; *) echo "WARNING: [Example] The extractor is attempting impersonation, but no impersonate target is available." >&2;; esac
+cat > /dev/null
+echo "ERROR: [Example] 123: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)" >&2
+exit 1
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let y = YtDlp::discover(Some(&exe), None, NetworkPolicy::permissive_local()).unwrap();
+    let e = y
+        .probe("http://127.0.0.1:9/video", Duration::from_secs(20))
+        .await
+        .unwrap_err();
+    assert_eq!(e, ExtractError::BrowserOnly);
+}
