@@ -185,6 +185,19 @@ function pull(p) {
   return local;
 }
 const streams = (f) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", f], { encoding: "utf8" }));
+/** Restart the emulator's debugging service as root or not. It sometimes stays offline. */
+const debugAs = (who) =>
+  until(`adb ${who}`, () => {
+    try {
+      adb(who);
+      execFileSync("adb", ["wait-for-device"], { timeout: 15_000 });
+      return (sh("id -u").trim() === "0") === (who === "root");
+    } catch (e) {
+      console.log(`adb ${who}: ${e.message}`);
+      try { adb("reconnect", "offline"); } catch {}
+      throw e;
+    }
+  }, 90_000);
 const launch = () => sh(`am start -W -n ${PKG}/.MainActivity`);
 const share = (text) => sh(`am start -W -a android.intent.action.SEND -t text/plain -n ${PKG}/.MainActivity --es android.intent.extra.TEXT ${q(text)}`);
 const pid = () => sh(`pidof ${PKG} || true`).trim();
@@ -539,8 +552,7 @@ if (releaseApk)
     share("https://github.com/Tahainfo/velocity/releases/download/v0.2.1/SHA256SUMS.txt");
     const file = `${DIR}/SHA256SUMS.txt`;
     await until("the file", () => sh(`cat ${file} 2>/dev/null || true`).includes("VELOCITY_0.2.1_x64-setup.exe"), 60_000);
-    adb("root");
-    adb("wait-for-device");
+    await debugAs("root");
     const log = await until("tools ready", () => sh(`cat $(find /data/data/${PKG} -name velocity.log)`).match(/tools ready.*|could not be prepared.*/)?.[0], 60_000);
     if (!log.startsWith("tools ready")) throw new Error(log);
     if (/FATAL EXCEPTION|Fatal signal/.test(adb("logcat", "-d"))) throw new Error("crash in the log");
@@ -550,11 +562,10 @@ if (releaseApk)
 
 // What the owner of a phone does: install the new version over the old one.
 if (releaseApk && publishedApk)
-  await step("update from the published version keeps downloads and settings", async () => {
+  await step("update from the published version keeps downloads", async () => {
     // Not as root: Android would not notice that the files are gone, and would
     // keep their names for the removed app ("Operation not permitted").
-    adb("unroot");
-    adb("wait-for-device");
+    await debugAs("unroot");
     adb("uninstall", PKG);
     sh(`rm -rf ${DIR}`);
     adb("install", publishedApk);
@@ -563,8 +574,7 @@ if (releaseApk && publishedApk)
     const file = `${DIR}/SHA256SUMS-android.txt`;
     share(url("v0.3.0"));
     await until("the file of the old version", () => sh(`cat ${file} 2>/dev/null || true`).includes("VELOCITY_0.3.0_"), 90_000);
-    adb("root"); // to read the app's database
-    adb("wait-for-device");
+    await debugAs("root"); // to read the app's database
     const before = sh(`cat ${file}`);
     const history = () => {
       const local = path.join(OUT, "pulled-db");
