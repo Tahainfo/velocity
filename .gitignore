@@ -13,3 +13,5 @@ apps/desktop/src-tauri/binaries/*
 apps/desktop/test-results
 apps/desktop/tsconfig.tsbuildinfo
 /android-results
+/tools/android/python/
+__pycache__
