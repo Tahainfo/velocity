@@ -168,11 +168,13 @@ Same picture as on 20 December: no change for better or worse since then.
      yt-dlp 2026.12.12, 26 December): the link worked 3 of 3 times with `curl_cffi`
      and **also 3 of 3 times without it**. So the missing `curl_cffi` alone does not
      explain the 403 in the app, and the earlier explanation was incomplete.
-   - Suspected, **not shown**: the site judges the TLS handshake. Refused: the app
-     (Python 3.12.11, OpenSSL 3.5.2) and Python 3.12.10 on Windows. Accepted:
-     Termux (Python 3.14.11, its package recipe names OpenSSL 4.1.1). Without
-     `curl_cffi` yt-dlp offers the same `Accept-Encoding` in all of them. Next check:
-     the app's own Python in Termux, with the app's arguments, against Termux's.
+   - **Cause proven on the same phone**, 26 December: the Python that the app
+     carries (3.12.11, OpenSSL 3.5.2), run in Termux with the app's arguments, got
+     403 in 3 of 3 rounds; Termux's Python (3.14.11, OpenSSL 4.1.1) worked in 3 of
+     3, in changing order, same yt-dlp release, no `curl_cffi` in either.
+   - The two send the same ciphers and encodings, but a different TLS greeting:
+     order of extensions, groups and signatures. That is very likely what the site
+     judges; the test changed the whole Python, so it does not separate the parts.
    - `classify_stderr` turns 410 into `Unavailable`, so this refusal can also be
      shown as a removed video.
 2. **Adaptive mode on servers that refuse more than 4 connections** is 18 % slower
@@ -337,9 +339,9 @@ phones, and the message in the app hides the reason.
 
 **State.** Step 1 is done on the PC, see section 7, item 1: a missing `curl_cffi`
 gets the link refused, but with 410 instead of the phone's 403. **The owner chose A**
-on 26 December and allowed the exception in `CLAUDE.md`. **A is on hold**: in Termux
-the link also worked without `curl_cffi`, so find the real difference first; a newer
-Python may be enough. Order after that: compare the ways to build it and
+on 26 December and allowed the exception in `CLAUDE.md`. The proof then showed that a
+newer Python with OpenSSL 4.1.1 is enough on the phone, without `curl_cffi`. The ways
+to build it were compared for the owner. Order from here:
 wait for the owner's yes; build on the branch `android-impersonation`; include B for
 phones that cannot use it. No app code has been written.
 
