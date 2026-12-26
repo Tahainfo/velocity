@@ -108,7 +108,7 @@ so the real interface is tested in a browser against the real engine. Details:
 | CI on `b0513d4` | Rust on Windows and Linux, frontend, end to end, Windows shell: all passed | CI run 51711229541 |
 | Installer built, installed, started | passed on `b0513d4` and on the tag | CI runs 51711227476, 51705426883 |
 | Android, 4 emulator runs | all required checks passed on `b0513d4` and on the tag | CI runs 51711229519, 51705426936 |
-| `validate.ps1` on the owner's Windows 10 PC | 30 of 33 steps at `1e2b41c` (20 December) | [report](docs/WINDOWS_VALIDATION.md) |
+| `validate.ps1` on the owner's Windows 10 PC | 30 of 34 steps at `f50d5a3` (26 December): 0.4.0 with the branch. 2 Vimeo steps, the network, and an error in the script | [report](docs/WINDOWS_VALIDATION.md) |
 
 ### Failed
 
@@ -119,10 +119,10 @@ so the real interface is tested in a browser against the real engine. Details:
 
 ### Not tested
 
-- `validate.ps1` since `1e2b41c`, so **no published version** has had the full check
-  on a real Windows PC. 0.2.0 and 0.2.1 were tried there by hand. For 0.3.0 and
-  0.4.0 there is no recorded check; the owner uses the Windows app but has not said
-  which version.
+- The published 0.4.0 installer itself with `validate.ps1`; the run of 26 December
+  built its own from the branch. The app's log shows that the owner uses 0.4.0.
+- On the owner's PC: starting the app after that run (`validate.ps1 -OnlyApp`), and by
+  eye the light theme with its title bar, the new icon and the history.
 - Windows 11, ARM Windows, a second Windows PC.
 - Android 7 to 13 and 15, and ARM processors in the automated tests.
 - YouTube in CI: it refuses the test machines.
@@ -367,8 +367,8 @@ newer Python without `curl_cffi` on 26 December. It is built and tested on the
 branch `android-impersonation`, code `21d8e4f`, and **not merged or released**.
 
 **Phone check.** The owner installed the test APK (run 52013234736) and reported on
-26 December that it works well. They did not list the points one by one, so the old
-downloads after the update, the finished video and YouTube are not recorded separately.
+26 December that it works well. Asked again, they confirmed that the old downloads
+are still listed and that a YouTube link works.
 
 **Open:** the owner's yes to merge into `main`. A release needs a separate yes. If a
 site refuses the app again, compare with Termux first; `curl_cffi` for 64-bit ARM is
@@ -379,18 +379,17 @@ a false `User-Agent`.
 
 ### Second task: Windows validation of 0.4.0
 
-Update the source on the PC from GitHub, close VELOCITY, then:
+The full run is done (26 December, section 6). Open on the PC, in the folder
+`velocity-new`, after `git pull`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\windows\validate.ps1
+powershell -ExecutionPolicy Bypass -File tools\windows\validate.ps1 -OnlyApp
 ```
 
-Expected: 33 steps, at most the two Vimeo failures plus the internet benchmark if
-its server is unreachable. The script installs the build it made. Also look by
-hand at the light theme and its title bar, the new icon in the taskbar, and an
-update from 0.2.1 that keeps the history. Add the run to `WINDOWS_VALIDATION.md`
-as it happened. Accept only results from the PC itself; the CI runner does not
-replace it.
+Then by eye: the light theme and its title bar, the new icon in the taskbar, and the
+history from before. Add the result to `WINDOWS_VALIDATION.md` as it happened. The
+speed test needs a server that this network reaches; proof.ovh.net failed in every
+run. Solve that in the comparison with curl.
 
 ### Third task: the lost second on connection-limited servers
 

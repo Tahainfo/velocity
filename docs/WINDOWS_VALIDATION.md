@@ -140,3 +140,26 @@ The path is now passed as ASCII JSON; the test
   speed.
 - Not repeated on this PC: a title in Arabic or Chinese (covered by the
   automated test on a Windows runner) and the full playlist download.
+
+## Fifth run: 0.4.0 and the branch `android-impersonation` (`f50d5a3`), 2026-12-26
+
+Same PC, `validation/run-20261226-223421`, built from zero in a new folder: 34
+steps, 30 passed, 4 failed.
+
+- **cargo test 96/96**, clippy 0 warnings, Playwright 13/13 (screen switches 53 to
+  90 ms), MSI and NSIS installers built (unsigned).
+- Local downloads: single stream, fixed 8, adaptive, kill and resume (66 MiB kept,
+  1.008x bytes sent), a path with accents and Chinese letters, blocked private
+  addresses: all pass.
+- HTTPS from GitHub: SHA-256 correct, but 161 s for 22.6 MiB (about 1 Mbit/s).
+  Without curl on the same line at the same time this says nothing about VELOCITY.
+- Media: YouTube (sound only, 480p merged, video only, 500 videos of a channel),
+  Wikimedia Commons, HLS and DASH: all pass. Vimeo: 2 expected failures (sign-in).
+- Internet benchmark: **fail, network**. proof.ovh.net answered the first small
+  request, then curl timed out after 20 s while connecting, 3 of 3; VELOCITY and
+  aria2 also failed 3 of 3.
+- Start of the installed app: **fail, script error**. The script took the first
+  program in the folder, which is `ffmpeg.exe` since 0.2.0 brought its own tools, so
+  VELOCITY was installed but never started (its log has no entry). Fixed in
+  `62d7f13`; the step passes on a GitHub Windows runner (run 52026975714) and **was
+  not yet repeated on this PC**: `validate.ps1 -OnlyApp`.
