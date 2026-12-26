@@ -103,6 +103,13 @@ jobs:
           $fence
           "@ | Set-Content -Encoding utf8 notes.md
           Get-Content notes.md
+      # with ffmpeg.exe and yt-dlp.exe in the folder, as on a user's computer
+      - name: The app step of the validation script
+        shell: powershell
+        run: |
+          .\tools\windows\validate.ps1 -OnlyApp
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Process velocity-desktop | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         with:
           name: velocity-windows-x64

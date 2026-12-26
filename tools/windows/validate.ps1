@@ -24,10 +24,15 @@
 .PARAMETER Quick
   Skip the slow parts: Tauri release build/installer, Playwright, real-internet
   benchmark and media downloads.
+
+.PARAMETER OnlyApp
+  Only install, start and restart the app, with the installer that an earlier
+  run built. Takes about half a minute.
 #>
 param(
   [switch]$InstallPrereqs,
   [switch]$Quick,
+  [switch]$OnlyApp,
   [switch]$SkipTauri,
   [switch]$SkipMedia,
   [switch]$SkipE2E,
@@ -156,6 +161,53 @@ Step 'system-info' {
   $script:Facts.disk_free_gb = [Math]::Round($disk.Free / 1GB, 1)
   $script:Facts.root = $Root
   "$($script:Facts.os); $($script:Facts.cpu); $($script:Facts.ram_gb) GB RAM; $($script:Facts.disk_free_gb) GB free"
+}
+
+# ------------------------------------------------------------------ installed app
+$Desk = Join-Path $Root 'apps\desktop'
+function Test-InstalledApp {
+  Step 'install-launch-restart' {
+    $setup = Get-ChildItem (Join-Path $Desk 'src-tauri\target\release\bundle\nsis') -Filter '*-setup.exe' | Select-Object -First 1
+    if (-not $setup) { throw 'NSIS installer not found' }
+    Get-Process velocity-desktop -ErrorAction SilentlyContinue | Stop-Process -Force
+    $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -PassThru -Wait
+    if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+    # By name: the folder also holds ffmpeg.exe, ffprobe.exe and yt-dlp.exe.
+    $exe = Join-Path $env:LOCALAPPDATA 'VELOCITY\velocity-desktop.exe'
+    if (-not (Test-Path $exe)) { throw "$exe is not installed" }
+    $runs = @()
+    for ($n = 1; $n -le 2; $n++) {
+      $app = Start-Process -FilePath $exe -PassThru
+      Start-Sleep -Seconds 10
+      $app.Refresh()
+      $alive = -not $app.HasExited
+      $title = $app.MainWindowTitle
+      $mem = [Math]::Round($app.WorkingSet64 / 1MB)
+      $wv = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt (Get-Date).AddSeconds(-15) } | Measure-Object WorkingSet64 -Sum).Sum
+      $runs += "run$n alive=$alive title='$title' app=${mem}MB webview2(new procs)=$([Math]::Round($wv/1MB))MB"
+      if (-not $alive) { throw "$exe exited on launch $n with code $($app.ExitCode)" }
+      if ($n -eq 1) { $null = $app.CloseMainWindow(); Start-Sleep -Seconds 4; if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force } }
+    }
+    $dataDir = Join-Path $env:APPDATA 'com.velocity.downloader'
+    $log = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'com.velocity.downloader\logs') -Filter velocity.log -ErrorAction SilentlyContinue | Select-Object -First 1
+    $starts = if ($log) { (Select-String -Path $log.FullName -Pattern 'VELOCITY starting').Count } else { 0 }
+    @{ status = 'pass'; detail = "installed to $exe; $($runs -join '; '); db=$(Test-Path (Join-Path $dataDir 'velocity.db')); log starts=$starts. App left open for UI checks."; data = @{ exe = $exe } }
+  }
+}
+
+function Complete-Run {
+  if ($Srv) { Stop-Process -Id $Srv.Id -Force -ErrorAction SilentlyContinue }
+  Save-Summary
+  $fails = @($script:Results | Where-Object { $_.status -eq 'fail' }).Count
+  Write-Host "`nDone: $($script:Results.Count) steps, $fails failed. Results: $Out" -ForegroundColor $(if ($fails) { 'Red' } else { 'Green' })
+  Stop-Transcript | Out-Null
+}
+
+if ($OnlyApp) {
+  Test-InstalledApp
+  Complete-Run
+  if ($script:Results | Where-Object { $_.status -eq 'fail' }) { exit 1 }
+  exit 0
 }
 
 # ------------------------------------------------------------------ 2. prerequisites
@@ -451,7 +503,6 @@ if (-not $SkipMedia -and (Test-Path $Dl)) {
 }
 
 # ------------------------------------------------------------------ 6. frontend
-$Desk = Join-Path $Root 'apps\desktop'
 Step 'pnpm-install' { $r = Invoke-Logged 'pnpm-install' pnpm @('install', '--frozen-lockfile') $Desk; if ($r.Code -ne 0) { throw 'pnpm install failed' }; 'ok' }
 Step 'frontend-typecheck' { $r = Invoke-Logged 'pnpm-typecheck' pnpm @('typecheck') $Desk; if ($r.Code -ne 0) { throw 'type errors (see pnpm-typecheck.log)' }; 'ok' }
 Step 'frontend-build' { $r = Invoke-Logged 'pnpm-build' pnpm @('build') $Desk; if ($r.Code -ne 0) { throw 'build failed' }; 'ok' }
@@ -479,37 +530,8 @@ if (-not $SkipTauri) {
     @{ status = 'pass'; detail = ($files | ForEach-Object { "$($_.Name) $([Math]::Round($_.Length/1MB,1)) MiB, signed=$((Get-AuthenticodeSignature $_.FullName).Status)" }) -join '; '; data = @($files | ForEach-Object { $_.FullName }) }
   }
   if ($InstallApp) {
-    Step 'install-launch-restart' {
-      $setup = Get-ChildItem (Join-Path $Desk 'src-tauri\target\release\bundle\nsis') -Filter '*-setup.exe' | Select-Object -First 1
-      if (-not $setup) { throw 'NSIS installer not found' }
-      Get-Process VELOCITY -ErrorAction SilentlyContinue | Stop-Process -Force
-      $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -PassThru -Wait
-      $exe = @("$env:LOCALAPPDATA\VELOCITY\VELOCITY.exe", "$env:LOCALAPPDATA\Programs\VELOCITY\VELOCITY.exe", "$env:ProgramFiles\VELOCITY\VELOCITY.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-      if (-not $exe) { $exe = Get-ChildItem "$env:LOCALAPPDATA\VELOCITY", "$env:LOCALAPPDATA\Programs\VELOCITY" -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1 -ExpandProperty FullName }
-      if (-not $exe) { throw "installed exe not found (installer exit $($p.ExitCode))" }
-      $runs = @()
-      for ($n = 1; $n -le 2; $n++) {
-        $app = Start-Process -FilePath $exe -PassThru
-        Start-Sleep -Seconds 10
-        $app.Refresh()
-        $alive = -not $app.HasExited
-        $title = $app.MainWindowTitle
-        $mem = [Math]::Round($app.WorkingSet64 / 1MB)
-        $wv = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt (Get-Date).AddSeconds(-15) } | Measure-Object WorkingSet64 -Sum).Sum
-        $runs += "run$n alive=$alive title='$title' app=${mem}MB webview2(new procs)=$([Math]::Round($wv/1MB))MB"
-        if (-not $alive) { throw "app exited on launch $n" }
-        if ($n -eq 1) { $null = $app.CloseMainWindow(); Start-Sleep -Seconds 4; if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force } }
-      }
-      $dataDir = Join-Path $env:APPDATA 'com.velocity.downloader'
-      $log = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'com.velocity.downloader\logs') -Filter velocity.log -ErrorAction SilentlyContinue | Select-Object -First 1
-      $starts = if ($log) { (Select-String -Path $log.FullName -Pattern 'VELOCITY starting').Count } else { 0 }
-      @{ status = 'pass'; detail = "installed to $exe; $($runs -join '; '); db=$(Test-Path (Join-Path $dataDir 'velocity.db')); log starts=$starts. App left open for UI checks."; data = @{ exe = $exe } }
-    }
+    Test-InstalledApp
   }
 }
 
-if ($Srv) { Stop-Process -Id $Srv.Id -Force -ErrorAction SilentlyContinue }
-Save-Summary
-$fails = @($script:Results | Where-Object { $_.status -eq 'fail' }).Count
-Write-Host "`nDone: $($script:Results.Count) steps, $fails failed. Results: $Out" -ForegroundColor $(if ($fails) { 'Red' } else { 'Green' })
-Stop-Transcript | Out-Null
+Complete-Run
