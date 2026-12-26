@@ -197,8 +197,8 @@ Same picture as on 20 December: no change for better or worse since then.
      judges; the test changed the whole Python, so it does not separate the parts.
    - **Fix on the branch `android-impersonation`**: `tools/android/build-python.py`
      builds Python 3.14.11 with OpenSSL 4.1.1 from Termux's recipes, all pinned.
-     **Not yet confirmed in the app on the phone.** The site may refuse this version
-     too one day.
+     **Confirmed by the owner on their phone** (Android 12, arm64), 26 December: the test
+     APK "works well". The site may refuse this version too one day.
    - If yt-dlp could not appear as a browser and the site answers 403 or 410, the
      error code is now `browser_only`; the phone then names the Windows version.
    - Before that, `classify_stderr` turned 410 into `Unavailable`, so this
@@ -242,8 +242,8 @@ YouTube was discussed, not started. The Play Store's rules do not fit the full a
 
 ## 9. Priorities, in order
 
-1. The 403 on Android (section 7, item 1): fixed on a branch, waits for the check on the
-   owner's phone.
+1. The 403 on Android (section 7, item 1): fixed on a branch and confirmed on the
+   owner's phone; waits for the yes to merge.
 2. Full Windows validation of 0.4.0 with `validate.ps1` on a real PC.
 3. The lost second on servers that refuse more than 4 connections.
 4. Real downloads: VELOCITY and curl back to back on the owner's line, at least 5
@@ -360,22 +360,19 @@ app can be updated.
 
 ## NEXT SESSION — IMMEDIATE ACTION PLAN
 
-### First task: the owner's phone check of the new Android Python
+### First task: merge the new Android Python
 
 **State.** The cause of the 403 is proven (section 7, item 1). The owner chose the
 newer Python without `curl_cffi` on 26 December. It is built and tested on the
 branch `android-impersonation`, code `21d8e4f`, and **not merged or released**.
 
-**Open, in this order:**
+**Phone check.** The owner installed the test APK (run 52013234736) and reported on
+26 December that it works well. They did not list the points one by one, so the old
+downloads after the update, the finished video and YouTube are not recorded separately.
 
-1. The owner installs the test APK (artifact `VELOCITY-android-arm64` of run
-   52013234736) over 0.4.0 and checks: old downloads still listed, the refused link
-   opens **and downloads**, a YouTube link still works.
-2. If the link still gets 403: the message must now name the Windows version. Compare
-   with Termux again before changing anything. `curl_cffi` for 64-bit ARM is the next
-   step; the exception for it is in `CLAUDE.md`. It worked on the phone with
-   Python 3.14.
-3. After the owner's yes: merge into `main`. A release needs a separate yes.
+**Open:** the owner's yes to merge into `main`. A release needs a separate yes. If a
+site refuses the app again, compare with Termux first; `curl_cffi` for 64-bit ARM is
+the next step, and the exception for it is in `CLAUDE.md`.
 
 No 32-bit phone has run it. Do not imitate a browser in other ways, for example with
 a false `User-Agent`.
