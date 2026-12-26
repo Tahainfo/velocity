@@ -164,8 +164,15 @@ Same picture as on 20 December: no change for better or worse since then.
    - That refusal was HTTP **410**, the phone showed **403**. Owner's check on the
      phone, same Wi-Fi as the PC: the browser plays the video, the app gets 403.
      So the network is not blocked.
-   - **Not yet shown**: that `curl_cffi` makes the link work on the phone itself. A
-     test in Termux, without the app, was prepared for this on 26 December.
+   - **Tested on the owner's phone** (Android 12, arm64, Termux, Python 3.14.11,
+     yt-dlp 2026.12.12, 26 December): the link worked 3 of 3 times with `curl_cffi`
+     and **also 3 of 3 times without it**. So the missing `curl_cffi` alone does not
+     explain the 403 in the app, and the earlier explanation was incomplete.
+   - Suspected, **not shown**: the site judges the TLS handshake. Refused: the app
+     (Python 3.12.11, OpenSSL 3.5.2) and Python 3.12.10 on Windows. Accepted:
+     Termux (Python 3.14.11, its package recipe names OpenSSL 4.1.1). Without
+     `curl_cffi` yt-dlp offers the same `Accept-Encoding` in all of them. Next check:
+     the app's own Python in Termux, with the app's arguments, against Termux's.
    - `classify_stderr` turns 410 into `Unavailable`, so this refusal can also be
      shown as a removed video.
 2. **Adaptive mode on servers that refuse more than 4 connections** is 18 % slower
@@ -330,8 +337,9 @@ phones, and the message in the app hides the reason.
 
 **State.** Step 1 is done on the PC, see section 7, item 1: a missing `curl_cffi`
 gets the link refused, but with 410 instead of the phone's 403. **The owner chose A**
-on 26 December and allowed the exception in `CLAUDE.md`. Order: prove it on the
-phone in Termux (stop if the link still fails); compare the ways to build it and
+on 26 December and allowed the exception in `CLAUDE.md`. **A is on hold**: in Termux
+the link also worked without `curl_cffi`, so find the real difference first; a newer
+Python may be enough. Order after that: compare the ways to build it and
 wait for the owner's yes; build on the branch `android-impersonation`; include B for
 phones that cannot use it. No app code has been written.
 
