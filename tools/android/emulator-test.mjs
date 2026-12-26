@@ -1,13 +1,15 @@
 // Drives the real app on an Android emulator or device (debug build: its page
 // can be inspected through Chrome's debugging protocol). Needs adb, ffprobe and
 // Node 22, see .github/workflows/android.yml.
-//   node tools/android/emulator-test.mjs <debug.apk> <bench server port> [release.apk]
+//   node tools/android/emulator-test.mjs <debug.apk> <bench server port> [release.apk [published.apk]]
+// published.apk: an older release with the same key, to test the update.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
-const [apk, port, releaseApk] = process.argv.slice(2);
+const [apk, port, releaseApk, publishedApk] = process.argv.slice(2);
 const PKG = "com.velocity.downloader";
 const DIR = "/storage/emulated/0/Download/VELOCITY";
 const SRV = `http://10.0.2.2:${port}`; // the computer that runs the emulator
@@ -209,6 +211,14 @@ await step("bundled yt-dlp and FFmpeg run", async () => {
   if (!d.ytdlp.version || !d.ffmpeg.version) throw new Error(JSON.stringify([d.ytdlp, d.ffmpeg]));
   const log = (await call("recent_logs", { lines: 50 })).lines.find((l) => l.includes("tools ready"));
   return `yt-dlp ${d.ytdlp.version}, ${d.ffmpeg.version.slice(0, 30)}, unpacked: ${log?.match(/ms=\d+/)}`;
+});
+
+await step("bundled Python is the one we build, with all its parts", async () => {
+  const code = "import sys, ssl, sqlite3, zlib, bz2, lzma, ctypes, hashlib, mutagen; from Cryptodome.Cipher import AES; assert len(AES.new(bytes(16), AES.MODE_CBC, bytes(16)).decrypt(bytes(16))) == 16; ssl.create_default_context().load_verify_locations(ssl.get_default_verify_paths().cafile); print(sys.version.split()[0], ssl.OPENSSL_VERSION)";
+  const script = `P=$(find . -name velocity-python | head -1); D=$(dirname $P); U=$D/python-files/usr; LD_LIBRARY_PATH=$U/lib PYTHONHOME=$U SSL_CERT_FILE=$U/etc/tls/cert.pem $P -c "${code}" 2>&1`;
+  const out = sh(`run-as ${PKG} sh -c ${q(script)}`).trim();
+  if (!/^3\.14\.\d+ OpenSSL 4\./.test(out)) throw new Error(out);
+  return out;
 });
 
 await step("local addresses are refused by default", async () => {
@@ -538,7 +548,43 @@ if (releaseApk)
     return log;
   });
 
-for (const f of fs.readdirSync(OUT)) if (f.startsWith("pulled")) fs.rmSync(path.join(OUT, f));
+// What the owner of a phone does: install the new version over the old one.
+if (releaseApk && publishedApk)
+  await step("update from the published version keeps downloads and settings", async () => {
+    adb("uninstall", PKG);
+    sh(`rm -rf ${DIR}`);
+    adb("install", publishedApk);
+    if (sdk >= 33) sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
+    const url = (v) => `https://github.com/Tahainfo/velocity/releases/download/${v}/SHA256SUMS.txt`;
+    const file = `${DIR}/SHA256SUMS.txt`;
+    share(url("v0.2.1"));
+    await until("the file of the old version", () => sh(`cat ${file} 2>/dev/null || true`).includes("VELOCITY_0.2.1_"), 90_000);
+    const before = sh(`cat ${file}`);
+    const history = () => {
+      const local = path.join(OUT, "pulled-db");
+      fs.rmSync(local, { recursive: true, force: true });
+      const dir = path.posix.dirname(sh(`find /data/data/${PKG} -name velocity.db`).trim());
+      fs.mkdirSync(local);
+      for (const f of sh(`ls ${dir}`).split(/\s+/).filter((f) => f.startsWith("velocity.db"))) adb("pull", `${dir}/${f}`, path.join(local, f));
+      const db = new DatabaseSync(path.join(local, "velocity.db"));
+      const rows = db.prepare("SELECT id, url, state FROM downloads ORDER BY id").all();
+      db.close();
+      return rows;
+    };
+    const old = await until("the old entry", () => { const h = history(); return h.length === 1 && h[0].state === "completed" && h; });
+    sh(`am force-stop ${PKG}`);
+    adb("install", "-r", releaseApk); // fails if the key or the version does not fit
+    adb("logcat", "-c");
+    share(url("v0.3.0"));
+    const rows = await until("the entry of the new version", () => { const h = history(); return h.length === 2 && h.every((d) => d.state === "completed") && h; }, 90_000);
+    if (!rows.some((d) => d.id === old[0].id && d.url === old[0].url)) throw new Error("the old entry is gone");
+    if (sh(`cat ${file}`) !== before) throw new Error("the old file was changed");
+    if (/FATAL EXCEPTION|Fatal signal/.test(adb("logcat", "-d"))) throw new Error("crash in the log");
+    shot("updated");
+    return `${old.length} old download kept, 1 new added`;
+  });
+
+for (const f of fs.readdirSync(OUT)) if (f.startsWith("pulled")) fs.rmSync(path.join(OUT, f), { recursive: true });
 fs.writeFileSync(path.join(OUT, "results.txt"), results.join("\n") + "\n");
 console.log(`\n${results.join("\n")}\n\n${failed ? `${failed} FAILED` : "all required checks passed"}`);
 process.exit(failed ? 1 : 0);

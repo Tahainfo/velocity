@@ -165,6 +165,11 @@ jobs:
           sleep 1; curl -fsS -o /dev/null http://127.0.0.1:18090/static/dash/manifest.mpd
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Published version, for the update test (needs the permanent key)
+        if: needs.build.outputs.permanent == 'true'
+        run: |
+          curl -fsSL --retry 5 -o published.apk https://github.com/Tahainfo/velocity/releases/download/v0.4.0/VELOCITY_0.4.0_android_x86_64.apk
+          echo "843f484da6e2d3109fe70d13847dd4cffc1056b0f9f8a4b065871cf85933a40b  published.apk" | sha256sum -c
       - name: Run the app on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -176,7 +181,7 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           disable-animations: true
-          script: node tools/android/emulator-test.mjs apks/test-debug-x86_64.apk 18090 apks/VELOCITY_*_android_x86_64.apk
+          script: node tools/android/emulator-test.mjs apks/test-debug-x86_64.apk 18090 apks/VELOCITY_*_android_x86_64.apk ${{ needs.build.outputs.permanent == 'true' && 'published.apk' || '' }}
       - name: Contact sheet of the screenshots (in the log, for review without a download)
         if: always()
         working-directory: android-results
