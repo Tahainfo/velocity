@@ -1,0 +1,416 @@
+# VELOCITY: project handoff
+
+Written on 26 December 2026 from the files, the Git history, GitHub's records and
+fresh test runs, not from earlier summaries. Each status says how it is known:
+
+- **Verified today**: run or read during this audit.
+- **Verified by CI**: a GitHub run on the commit named, read today.
+- **Documented**: from a report in this repository, not repeated today.
+- **Not tested**: nobody has checked it. Do not describe it as working.
+
+Permanent working rules are in [CLAUDE.md](CLAUDE.md).
+
+## 1. Overview and objectives
+
+VELOCITY is a download manager by Taha Ismaili (GitHub `Tahainfo`), MIT
+licensed, for Windows first and Android second. Goals, in order:
+
+1. Never lose or corrupt data: verified files, crash-safe resume, no overwriting.
+2. Be as fast as the line and the server allow, without hammering servers.
+3. Download video from pages through yt-dlp and FFmpeg, and explain failures.
+4. Stay honest: real measurements only, no invented support or results.
+
+Repository: <https://github.com/Tahainfo/velocity> (public, default branch `main`).
+
+## 2. Technology and architecture
+
+| Layer | Technology | Where |
+|---|---|---|
+| Interface | React 19, TypeScript, Vite, Tailwind v4, Zustand, TanStack Query, Zod, Radix | `apps/desktop/src` |
+| Shell | Tauri 2 (Windows, Android; Linux for development) | `apps/desktop/src-tauri` (its own Cargo project) |
+| Android shell | Kotlin activity, service and plugin, JNI | `apps/desktop/src-tauri/gen/android` |
+| Core | Rust workspace: queue, engine, network policy, storage, extractor, media | `crates/` |
+| Data | SQLite in WAL mode (`rusqlite`, bundled) | `crates/velocity-storage` |
+| Outside programs | yt-dlp, FFmpeg/FFprobe; Python and QuickJS on Android | bundled at build time |
+| Lab | fault-injecting server, benchmark runner, command line client | `tools/benchmark-server`, `crates/velocity-benchmark` |
+
+The interface sends one command, `velocity {cmd, args}`, and receives batched
+events. `AppCore::dispatch` in `velocity-app` answers; it does not know Tauri. A
+development bridge (`velocity-bridge`) serves the same contract over localhost,
+so the real interface is tested in a browser against the real engine. Details:
+[ARCHITECTURE](docs/ARCHITECTURE.md), [ENGINE_DESIGN](docs/ENGINE_DESIGN.md),
+[API_CONTRACTS](docs/API_CONTRACTS.md).
+
+## 3. Decisions that hold
+
+| Decision | Reason |
+|---|---|
+| Core independent of Tauri | Testable on any system; Android reuses it unchanged |
+| One writer thread; a checkpoint only claims bytes already flushed with `fsync` | Resume never trusts data that may be lost |
+| Checkpoint every 250 ms | 1.24x to 1.06x bytes re-sent on resume, no measured cost |
+| Adaptive mode starts at 2 connections and climbs only on a 10 % gain | Does not load servers that gain nothing |
+| Rates use received bytes, windows of at least 1 MiB | A slow line read as 0 Mbit/s before (found on Windows) |
+| Inspection asks for `bytes=0-` and its body feeds the first worker | One round trip less |
+| Starting queued work holds a lock (`starting` in `AppCore`) | A resume and the tick once started a download twice |
+| yt-dlp gets an argument list, never a shell; links on stdin or after `--` | No command or option injection |
+| Video links are checked first without a JavaScript engine, then on the full route | Faster on Android; the Windows build has no engine |
+| Android keeps a shared link until its video has been read | The page can load twice at start |
+| "Open lanes" design: one blue for movement, main action and place; no gradients, glows or card grids | Chosen on 25 December 2026; tokens in `src/styles/index.css` |
+| Logo: five lanes forming a V, drawn by `tools/brand/make-icons.py` | Never edit icon files by hand |
+| No ads. YouTube stays supported. The APK is published on GitHub | Owner's decisions, 24 December 2026 |
+| Sites that mainly offer unlicensed content get no dedicated support | See section 12 |
+
+## 4. Features and their status
+
+| Feature | Status |
+|---|---|
+| Parallel download with work stealing, fixed and adaptive | Verified today (tests, lab) |
+| Pause, resume, crash recovery, changed file detection, optional SHA-256 | Verified today (tests); documented on a real Windows PC |
+| Private address, redirect and DNS blocking; safe file names | Verified today (tests) |
+| Queue, priorities, order, simultaneous limit, history, settings | Verified today (tests, end to end) |
+| Video formats, playlists (up to 500), audio only, merging | Verified today with local pages; documented with real YouTube on Windows (0.2.0) |
+| Clear reasons when a page cannot be read | Verified today |
+| Interface of 0.4.0, dark and light, phone layout | Verified today in Chrome; by CI on Android emulators |
+| Windows installer: installs and starts | Verified by CI on a clean Windows runner |
+| Windows theme on the title bar | Compiles; **not looked at** |
+| Android: background downloads, sharing, media library, updates with the permanent key | Verified by CI on Android 14 and 16 emulators, x86_64 |
+| Android on real phones | Owner uses it; section 7 lists what they found |
+| Native HLS downloader (`velocity-media/src/hls.rs`) | Tested, but **the app never calls it**; HLS goes through yt-dlp |
+| Subtitles | Option in the command line client; **never validated** |
+
+## 5. Git state
+
+- Branch `main`, equal to `origin/main`.
+- **Last verified code: `b0513d43349bb9a62538b1c377dd82c7a53e82b6`** ("Builds wait
+  and retry when a download server is busy"). The commits that add this handoff
+  change documents and one benchmark result only.
+- Published version **0.4.0**, tag `v0.4.0` = `269f548`, marked pre-release, 7
+  files (setup.exe, MSI, three APKs, two checksum lists). Earlier tags: 0.1.0,
+  0.2.0, 0.2.1, 0.3.0.
+- `b0513d4` is one commit after the tag and changes only build scripts.
+- Remote branches: `main`; `android` (at 0.4.0, part of `main`); `stress` and
+  `diag/windows-paths` (old experiments, kept; the owner may delete them).
+- The workspace of the previous session holds two stashes from 19 and 20 December.
+  They are earlier drafts of work that is committed. They are not on GitHub.
+
+## 6. Test results
+
+### Passed
+
+| Check | Result | Known from |
+|---|---|---|
+| `cargo fmt --check`, `clippy -D warnings` | clean | today, Linux |
+| `cargo test --workspace` | 95 passed, 0 failed, 0 ignored | today, Linux |
+| `pnpm typecheck`, `pnpm build` | clean; script 563 KB (177 KB compressed) | today |
+| Playwright, real interface and engine | 12 of 12 | today, Chrome on Linux |
+| Tauri shell `cargo check` | clean | today, Linux |
+| CI on `b0513d4` | Rust on Windows and Linux, frontend, end to end, Windows shell: all passed | CI run 51711229541 |
+| Installer built, installed, started | passed on `b0513d4` and on the tag | CI runs 51711227476, 51705426883 |
+| Android, 4 emulator runs | all required checks passed on `b0513d4` and on the tag | CI runs 51711229519, 51705426936 |
+| `validate.ps1` on the owner's Windows 10 PC | 30 of 33 steps at `1e2b41c` (20 December) | [report](docs/WINDOWS_VALIDATION.md) |
+
+### Failed
+
+- Vimeo sample: 2 steps in every Windows run. The site asks for a sign-in; correct answer.
+- Internet benchmark on the Windows PC: never completed. The test server was
+  unreachable or too slow for VELOCITY, curl and aria2 alike.
+- A video page on the owner's phone: HTTP 403 (section 7, item 1).
+
+### Not tested
+
+- `validate.ps1` since `1e2b41c`, so **no published version** has had the full check
+  on a real Windows PC. 0.2.0 and 0.2.1 were tried there by hand. For 0.3.0 and
+  0.4.0 there is no recorded check; the owner uses the Windows app but has not said
+  which version.
+- Windows 11, ARM Windows, a second Windows PC.
+- Android 7 to 13 and 15, and ARM processors in the automated tests.
+- YouTube in CI: it refuses the test machines.
+- IDM, XDM, Motrix, Edge. No numbers exist for them.
+- The cost of `fsync` on NTFS.
+
+### Benchmark repeated today
+
+Linux, 2 processors, version 0.4.0, 25 MiB, 6 runs per tool, every file checked.
+Raw data: `benchmarks/results/run-1798309686`. Median seconds:
+
+| Server | Adaptive | Fixed 8 | aria2, 16 |
+|---|--:|--:|--:|
+| Refuses more than 4 connections (429) | 5.80 | **4.73** | 4.91 |
+| 12 Mbit/s per connection | 3.03 | 2.29 | **2.16** |
+
+Same picture as on 20 December: no change for better or worse since then.
+
+## 7. Known bugs and limits
+
+1. **Android: some sites answer 403 while the Windows app works.** Reported by the
+   owner on 0.4.0, 26 December.
+   - Verified: yt-dlp's reader for that site asks for *impersonation*, sending the
+     request with the network signature of a real browser. That needs `curl_cffi`.
+     The official `yt-dlp.exe` contains it (0.17.0). The Android app does not: its
+     Python has only `Cryptodome` and `mutagen`.
+   - Verified: yt-dlp warns when impersonation is missing, but VELOCITY starts it
+     with `--no-warnings`, so nobody sees it.
+   - Very likely the cause, **not proven**: the site cannot be reached from the
+     development workspace. The phone's network could also be blocked.
+2. **Adaptive mode on servers that refuse more than 4 connections** is 18 % slower
+   than aria2 and 23 % slower than fixed 8. Trace of two runs today: 2 connections
+   until 0.66 s, 4 until about 1.2 s, then 8, refused within 35 ms, back to 4 until
+   the end at 5.8 s. Four full connections from 1.2 s on would finish at about
+   4.8 s. So about one second is lost **after** going back to 4, as if only three
+   were working. Suspected: a refused worker waits in its retry delay, or left and
+   was not replaced. Calculated from the trace; the code has not been debugged.
+3. **Adaptive mode on throttled servers** is 40 % slower than aria2: it needs
+   about 1.5 s to climb. A design choice, see section 3.
+4. **Android: a video that finishes while no window is open may be missing from the
+   gallery until Android rescans.** The log showed `Android call failed
+   command="scan" ... Null pointer` in such a run on 25 December. The effect on the
+   gallery was not checked. Code: `emit` in `src-tauri/src/android.rs`.
+5. **Real lines vary.** The same GitHub file came at 6 and at 1 Mbit/s in two
+   Windows runs. Not explained; needs VELOCITY and curl back to back.
+6. Sharing to VELOCITY on the owner's phone (first try) and the speed of the link
+   check: changed in 0.3.0, **not confirmed by the owner yet**.
+7. The installer is not signed, so SmartScreen warns. Playlists stop at 500 items.
+   No sign-in support.
+8. yt-dlp ages with the app. When sites change, a new release is the only update.
+
+### Technical debt: documents that no longer match the code
+
+- `ENGINE_DESIGN.md` section 5 and `API_CONTRACTS.md` say a checkpoint every 1 s; it is 250 ms.
+- `ENGINE_DESIGN.md` section 1 opens with `bytes=0-0`; downloads use `bytes=0-`.
+- `SECURITY.md` explains `freezePrototype` with Recharts, which is gone. Whether it
+  can be enabled now is untested.
+- `ROADMAP.md` item 1 describes the time before the first Windows run.
+- `WINDOWS_VALIDATION.md` ends at 0.2.1. The folder `tests/` is empty.
+
+## 8. Missing features
+
+None of these exist: browser extensions; sign-in or cookies; scheduling; speed
+limits; pasting many links at once; mirrors; code signing; automatic updates;
+macOS or Linux packages; a confirmed Windows 11 run. A Play Store edition without
+YouTube was discussed, not started. The Play Store's rules do not fit the full app.
+
+## 9. Priorities, in order
+
+1. The 403 on Android (section 7, item 1). Asked for by the owner.
+2. Full Windows validation of 0.4.0 with `validate.ps1` on a real PC.
+3. The lost second on servers that refuse more than 4 connections.
+4. Real downloads: VELOCITY and curl back to back on the owner's line, at least 5
+   rounds, on two or more public files with published checksums.
+5. Benchmarks against IDM, XDM and Motrix on Windows, or a written reason why a
+   fair run is impossible.
+6. The owner's phone: first share, link check speed, light theme.
+7. The Android media scan without a window.
+8. The outdated documents above.
+9. Then features, chosen with the owner. Pasting many links and a speed limit are
+   the smallest useful ones.
+
+**Reusing the inspection connection is done** (commit `7c31adf`). Do not build it
+again. `inspection_response_is_reused_no_extra_round_trip` proves that a download
+over one connection sends exactly one request; it passed today. What remains is
+to confirm the gain on a real line, as part of item 4.
+
+## 10. Commands
+
+Windows, first time (Rust with MSVC, Node 22 or later, pnpm 10, Visual Studio C++
+Build Tools, FFmpeg, yt-dlp); the script installs what is missing:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\windows\validate.ps1 -InstallPrereqs
+```
+
+Everyday checks (any system):
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build -p velocity-app -p velocity-bench-server   # needed by the interface tests
+cd apps/desktop
+pnpm install --frozen-lockfile
+pnpm typecheck && pnpm build
+PW_CHANNEL=chrome pnpm test:e2e      # without PW_CHANNEL: Playwright's own browser
+```
+
+Run and package:
+
+```sh
+cd apps/desktop
+pnpm tauri dev
+pnpm tauri build                     # unsigned MSI and setup.exe, without yt-dlp and FFmpeg
+# with them:
+pwsh ../../tools/release-builder/fetch-sidecars.ps1 -Dest src-tauri/binaries
+pnpm tauri build --config src-tauri/tauri.sidecars.conf.json
+```
+
+Benchmarks (nothing else running):
+
+```sh
+cargo build --release -p velocity-benchmark -p velocity-bench-server
+./target/release/velocity-bench-server --addr 127.0.0.1:8090 &
+VELOCITY_BENCH_TOOLS=velocity-adaptive,velocity-fixed-8,aria2-x16 \
+  ./target/release/velocity-bench --only comp-conn-limited,comp-per-conn-capped --trials 10
+```
+
+Android is built by `.github/workflows/android.yml` on every push to `main` or
+`android`; see [docs/ANDROID.md](docs/ANDROID.md).
+
+**Publishing** (only after the owner says yes): set the version in `Cargo.toml`,
+`apps/desktop/package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`;
+write `docs/releases/vX.Y.Z.md`; wait for green runs on `main`; create the release
+and its tag on github.com. The tag starts both builds, which attach the files in
+about 20 minutes. If one fails on a busy download server, rerun the failed job.
+
+## 11. Important files
+
+| Path | Content |
+|---|---|
+| `crates/velocity-app/src/lib.rs` | Commands, queue, starting and finishing downloads |
+| `crates/velocity-engine/src/lib.rs` | Transfer loop, workers, retries |
+| `crates/velocity-engine/src/controller.rs` | Adaptive number of connections |
+| `crates/velocity-engine/src/pool.rs`, `writer.rs`, `checkpoint.rs` | Work sharing, disk, resume |
+| `crates/velocity-network/src/policy.rs`, `inspect.rs` | Address rules, first request |
+| `crates/velocity-extractor/src/lib.rs` | Everything about yt-dlp |
+| `crates/velocity-core/src/model.rs` | Engine defaults |
+| `apps/desktop/src-tauri/src/desktop.rs`, `android.rs` | The two shells |
+| `apps/desktop/src/styles/index.css`, `src/components/` | Design tokens and shared parts |
+| `apps/desktop/src/features/extractor/errors.ts` | Texts for failed links |
+| `apps/desktop/e2e/` | Interface tests |
+| `tools/android/fetch-runtime.py`, `emulator-test.mjs` | Python and FFmpeg for Android; phone tests |
+| `tools/windows/validate.ps1` | Full check on a real PC |
+| `.github/workflows/` | `ci.yml`, `release.yml`, `android.yml` |
+
+The desktop app logs to `%LOCALAPPDATA%\com.velocity.downloader\logs`;
+`VELOCITY_LOG=debug` gives more. Android is signed with the repository secret
+`ANDROID_SIGNING`. The owner holds the only backup. Without that key no installed
+app can be updated.
+
+## 12. Constraints: do not break these
+
+- No DRM circumvention, paywall bypass, sign-in theft, or getting around access
+  controls, rate limits or access restrictions.
+- Cookies, request headers and signed links never reach the interface or the logs.
+- Downloaded files are never run.
+- Existing files are never overwritten. User data is looked at before anything
+  destructive happens.
+- Private network addresses stay blocked unless the user allows them.
+- No release, upload or public post without the owner's explicit yes.
+- No commit with code known to be broken, or with secrets.
+- A failing test is fixed at its cause; its assertion is not weakened.
+- Performance changes need measurements before and after, and passing tests.
+- Results that do not exist are reported as missing, never estimated.
+- Keep working: settings and history across updates, the `.velocity.json`
+  checkpoint format, the database migrations, the Android package name
+  `com.velocity.downloader` and its key.
+
+---
+
+## NEXT SESSION — IMMEDIATE ACTION PLAN
+
+### First task: find out why Android gets 403 where Windows does not
+
+**Why first.** The owner asked for it, it makes a whole group of sites unusable on
+phones, and the message in the app hides the reason.
+
+**Step 1: prove the cause.** Same link, same network, on the owner's PC:
+
+```powershell
+yt-dlp.exe --version
+yt-dlp.exe --list-impersonate-targets          # the official exe lists real browsers
+yt-dlp.exe -J --skip-download "<link>"         # expected: works
+# the same release without curl_cffi, like on the phone (needs Python):
+py -m venv novc; novc\Scripts\pip install yt-dlp
+novc\Scripts\yt-dlp --list-impersonate-targets # expected: all "unavailable"
+novc\Scripts\yt-dlp -v -J --skip-download "<link>"
+```
+
+- Second one fails with 403 and an impersonation warning: cause proven, go on.
+- Both work: the cause is elsewhere. Try the phone on the PC's Wi-Fi, then on
+  mobile data, and collect yt-dlp's output on Android with `-v`.
+
+The owner has the link. It is not written here because this repository is public.
+
+**Step 2: the owner decides.** Impersonation presents yt-dlp to the site as a
+browser. The Windows version already does this through the official `yt-dlp.exe`,
+but the rules in section 12 say not to get around access restrictions. Ask before
+writing code:
+
+- **A. Same behaviour as Windows.** Known obstacles: ready-made Android builds of
+  `curl_cffi` (0.17.1) exist only for 64-bit ARM and Python 3.13 or later, while
+  the app has Python 3.12 (`yausername/youtubedl-android`, pinned commit). Its
+  dependency `cffi` has no Android build on PyPI. The emulators are x86_64, so
+  CI could not test it; a real phone would be needed. This is a large change.
+- **B. An honest message.** Detect that impersonation is missing and say that this
+  site works only in the Windows version. Small and safe, and useful even with A
+  for 32-bit phones.
+
+Do not imitate a browser in other ways, for example with a false `User-Agent`.
+
+**Files to inspect**
+
+- `crates/velocity-extractor/src/lib.rs`: `base_cmd` (`--no-warnings`),
+  `classify_stderr` (`Refused`), `dump_json`, and the tests at the end
+- `apps/desktop/src/features/extractor/errors.ts` (`refused`)
+- `tools/android/fetch-runtime.py`; `src-tauri/src/android.rs`; `Tools.kt` in
+  `gen/android/app/src/main/java/com/velocity/downloader/`, which unpacks Python
+- In yt-dlp: `yt_dlp/networking/_curlcffi.py`, `impersonate` in `extractor/common.py`
+
+**Commands before changing anything**
+
+```sh
+git status -sb && git log -1 --oneline
+cargo test --workspace
+cargo test -p velocity-extractor
+```
+
+**Expected results.** Clean tree, 95 tests passing, and a written proof or
+disproof of the cause with yt-dlp's real output.
+
+**Acceptance criteria**
+
+- The cause is shown by an experiment, not assumed.
+- B: a new test feeds yt-dlp's real text to `classify_stderr` and gets a separate error
+  code; the app shows it in both themes; an ordinary 403 keeps its message.
+- A: the link opens and downloads on the owner's phone; YouTube still works there;
+  the size and start time of the app before and after are reported.
+- Windows behaves as before.
+
+**Before moving on.** All commands of section 10 pass, the four Android runs are
+green, and the owner has confirmed the result on the phone.
+
+### Second task: Windows validation of 0.4.0
+
+Update the source on the PC from GitHub, close VELOCITY, then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\windows\validate.ps1
+```
+
+Expected: 33 steps, at most the two Vimeo failures plus the internet benchmark if
+its server is unreachable. The script installs the build it made. Also look by
+hand at the light theme and its title bar, the new icon in the taskbar, and an
+update from 0.2.1 that keeps the history. Add the run to `WINDOWS_VALIDATION.md`
+as it happened. Accept only results from the PC itself; the CI runner does not
+replace it.
+
+### Third task: the lost second on connection-limited servers
+
+1. Log when each worker starts, is refused, waits, leaves and is replaced, using
+   `comp-conn-limited`. Confirm or reject the suspicion of section 7, item 2.
+2. Look at `on_rate_limited` and its caller in `velocity-engine/src/lib.rs`, how
+   workers leave above the target, and `Retry-After` in `velocity-core/src/retry.rs`.
+3. Change one thing. Compare with `b0513d4`, alternating, at least 10 runs each, on
+   `comp-conn-limited`, `comp-per-conn-capped`, `comp-home-100m`, `comp-unstable`.
+
+Accept if the median is at most 5.0 s (today 5.80), refused requests do not
+increase (today about 3 per download), no other profile gets more than 2 % slower,
+and `backs_off_on_429` and all controller tests still pass unchanged. If it does
+not help, revert it and write that down.
+
+### Then: real lines and competitors
+
+- Back to back on the owner's PC: VELOCITY adaptive, VELOCITY with 8 connections,
+  curl, aria2; rotate the order; two or more public files that allow testing; at
+  least 5 rounds; SHA-256 of every file. Record the time, line and server.
+- IDM, XDM and Motrix have no unattended mode that was found suitable. Time them by
+  hand with the same files, at least 5 runs, or state that they were not compared.
+- Publish wins and losses alike in `docs/BENCHMARKS.md`.
