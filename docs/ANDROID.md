@@ -51,10 +51,19 @@ Android SDK, an NDK (`NDK_HOME`) and Java 17 or later:
 
 ```sh
 rustup target add aarch64-linux-android
+# Python from source, needs Docker; about 16 minutes on GitHub's machines, once per processor type
+python3 tools/android/build-python.py arm64-v8a tools/android/python
 python3 tools/android/fetch-runtime.py
 cd apps/desktop && pnpm install
 pnpm tauri android build --apk --target aarch64 --split-per-abi
 ```
+
+`fetch-runtime.py` prepares all three processor types, so it needs the results of
+`build-python.py` for `arm64-v8a`, `armeabi-v7a` and `x86_64`. CI builds them once
+and keeps them until the script changes.
+
+The app needs a recent Python with a recent OpenSSL: some sites refuse the
+connections of older ones with HTTP 403.
 
 ## Signing
 

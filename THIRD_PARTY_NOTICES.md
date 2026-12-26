@@ -24,15 +24,17 @@ folder.
 
 The APKs contain these separate programs, which VELOCITY starts as external
 processes and does not link to. License texts are in `assets/licenses` inside
-the APK. `tools/android/fetch-runtime.py` shows where each comes from.
+the APK. `tools/android/build-python.py` and `tools/android/fetch-runtime.py`
+show where each comes from.
 
 | Program | License | Source code |
 |---|---|---|
 | FFmpeg 7.1, built by Termux with x264, x265 and other libraries | GPL v3 or later | <https://github.com/FFmpeg/FFmpeg>, build recipes: <https://github.com/termux/termux-packages> |
-| Python 3.12 with PyCryptodome, OpenSSL and other libraries, built by Termux | PSF License, Apache 2.0, BSD and others | <https://github.com/python/cpython>, build recipes: <https://github.com/termux/termux-packages> |
+| Python 3.14 with OpenSSL 4.1 and other libraries, built for VELOCITY from Termux's recipes | PSF License, Apache 2.0, GPL v3 (gdbm, readline) and others, texts in `assets/licenses/python` | <https://github.com/python/cpython>, <https://github.com/openssl/openssl>; the recipes name the source of each library: <https://github.com/termux/termux-packages> at the commit in `tools/android/build-python.py` |
+| PyCryptodome and mutagen (Python packages) | BSD and public domain; GPL v2 or later | <https://github.com/Legrandin/pycryptodome>, <https://github.com/quodlibet/mutagen> |
 | QuickJS | MIT | <https://bellard.org/quickjs/> |
 | yt-dlp | Unlicense | <https://github.com/yt-dlp/yt-dlp> |
 
-The Android builds of the first three are taken from
+The Android builds of FFmpeg, QuickJS, PyCryptodome and mutagen are taken from
 <https://github.com/yausername/youtubedl-android> (GPL v3); VELOCITY does not
 use that project's own code.
