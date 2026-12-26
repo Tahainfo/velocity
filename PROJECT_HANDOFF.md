@@ -128,6 +128,13 @@ so the real interface is tested in a browser against the real engine. Details:
 - IDM, XDM, Motrix, Edge. No numbers exist for them.
 - The cost of `fsync` on NTFS.
 
+### Checked again in the next session, 26 December, on `1c9eb5d`
+
+- Run there, Linux: format and clippy clean, 95 of 95 Rust tests, typecheck and
+  build clean, 12 of 12 interface tests in Chrome.
+- Reported by the owner, not read there: CI passed; Android passed on the second
+  attempt, the first failed because the emulator image download was cut off.
+
 ### Benchmark repeated today
 
 Linux, 2 processors, version 0.4.0, 25 MiB, 6 runs per tool, every file checked.
@@ -150,8 +157,17 @@ Same picture as on 20 December: no change for better or worse since then.
      Python has only `Cryptodome` and `mutagen`.
    - Verified: yt-dlp warns when impersonation is missing, but VELOCITY starts it
      with `--no-warnings`, so nobody sees it.
-   - Very likely the cause, **not proven**: the site cannot be reached from the
-     development workspace. The phone's network could also be blocked.
+   - **Shown on the owner's PC** (Windows 10, 26 December, same network, Python
+     3.12.10, yt-dlp 2026.12.12, 3 rounds in changing order): without `curl_cffi`
+     the site refused 3 of 3 requests; with it, the only difference, 3 of 3 worked
+     with 8 formats; the `yt-dlp.exe` of the installed app also 3 of 3.
+   - That refusal was HTTP **410**, the phone showed **403**. Owner's check on the
+     phone, same Wi-Fi as the PC: the browser plays the video, the app gets 403.
+     So the network is not blocked.
+   - **Not yet shown**: that `curl_cffi` makes the link work on the phone itself. A
+     test in Termux, without the app, was prepared for this on 26 December.
+   - `classify_stderr` turns 410 into `Unavailable`, so this refusal can also be
+     shown as a removed video.
 2. **Adaptive mode on servers that refuse more than 4 connections** is 18 % slower
    than aria2 and 23 % slower than fixed 8. Trace of two runs today: 2 connections
    until 0.66 s, 4 until about 1.2 s, then 8, refused within 35 ms, back to 4 until
@@ -287,7 +303,8 @@ app can be updated.
 ## 12. Constraints: do not break these
 
 - No DRM circumvention, paywall bypass, sign-in theft, or getting around access
-  controls, rate limits or access restrictions.
+  controls, rate limits or access restrictions. The one exception, yt-dlp's
+  browser impersonation on Android for public pages, is in `CLAUDE.md`.
 - Cookies, request headers and signed links never reach the interface or the logs.
 - Downloaded files are never run.
 - Existing files are never overwritten. User data is looked at before anything
@@ -310,6 +327,13 @@ app can be updated.
 
 **Why first.** The owner asked for it, it makes a whole group of sites unusable on
 phones, and the message in the app hides the reason.
+
+**State.** Step 1 is done on the PC, see section 7, item 1: a missing `curl_cffi`
+gets the link refused, but with 410 instead of the phone's 403. **The owner chose A**
+on 26 December and allowed the exception in `CLAUDE.md`. Order: prove it on the
+phone in Termux (stop if the link still fails); compare the ways to build it and
+wait for the owner's yes; build on the branch `android-impersonation`; include B for
+phones that cannot use it. No app code has been written.
 
 **Step 1: prove the cause.** Same link, same network, on the owner's PC:
 
@@ -340,7 +364,8 @@ writing code:
   dependency `cffi` has no Android build on PyPI. The emulators are x86_64, so
   CI could not test it; a real phone would be needed. This is a large change.
 - **B. An honest message.** Detect that impersonation is missing and say that this
-  site works only in the Windows version. Small and safe, and useful even with A
+  site works only in the Windows version. Go by yt-dlp's warning together with a
+  refusal (403 or 410), not by 403 alone. Small and safe, and useful even with A
   for 32-bit phones.
 
 Do not imitate a browser in other ways, for example with a false `User-Agent`.

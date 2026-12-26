@@ -63,6 +63,10 @@ When a change helps Android, make sure Windows keeps working, and the reverse.
 ## Security
 
 - No circumvention of DRM, paywalls, sign-ins, access restrictions or rate limits.
+- One exception, allowed by the owner on 26 December 2026: on Android, yt-dlp may
+  use its own browser impersonation (`curl_cffi`), as the Windows version already
+  does, for public pages only. Still forbidden: DRM, paywalls, sign-ins, CAPTCHAs,
+  rate limits and private content.
 - Cookies, headers and signed links stay in the backend and out of logs.
 - Outside programs get argument lists, never a shell string.
 - Private addresses stay blocked by default, on every redirect and DNS answer.
