@@ -551,14 +551,20 @@ if (releaseApk)
 // What the owner of a phone does: install the new version over the old one.
 if (releaseApk && publishedApk)
   await step("update from the published version keeps downloads and settings", async () => {
+    // Not as root: Android would not notice that the files are gone, and would
+    // keep their names for the removed app ("Operation not permitted").
+    adb("unroot");
+    adb("wait-for-device");
     adb("uninstall", PKG);
     sh(`rm -rf ${DIR}`);
     adb("install", publishedApk);
     if (sdk >= 33) sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
-    const url = (v) => `https://github.com/Tahainfo/velocity/releases/download/${v}/SHA256SUMS.txt`;
-    const file = `${DIR}/SHA256SUMS.txt`;
-    share(url("v0.2.1"));
-    await until("the file of the old version", () => sh(`cat ${file} 2>/dev/null || true`).includes("VELOCITY_0.2.1_"), 90_000);
+    const url = (v) => `https://github.com/Tahainfo/velocity/releases/download/${v}/SHA256SUMS-android.txt`;
+    const file = `${DIR}/SHA256SUMS-android.txt`;
+    share(url("v0.3.0"));
+    await until("the file of the old version", () => sh(`cat ${file} 2>/dev/null || true`).includes("VELOCITY_0.3.0_"), 90_000);
+    adb("root"); // to read the app's database
+    adb("wait-for-device");
     const before = sh(`cat ${file}`);
     const history = () => {
       const local = path.join(OUT, "pulled-db");
@@ -575,7 +581,7 @@ if (releaseApk && publishedApk)
     sh(`am force-stop ${PKG}`);
     adb("install", "-r", releaseApk); // fails if the key or the version does not fit
     adb("logcat", "-c");
-    share(url("v0.3.0"));
+    share(url("v0.4.0"));
     const rows = await until("the entry of the new version", () => { const h = history(); return h.length === 2 && h.every((d) => d.state === "completed") && h; }, 90_000);
     if (!rows.some((d) => d.id === old[0].id && d.url === old[0].url)) throw new Error("the old entry is gone");
     if (sh(`cat ${file}`) !== before) throw new Error("the old file was changed");
