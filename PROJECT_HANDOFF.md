@@ -56,6 +56,7 @@ so the real interface is tested in a browser against the real engine. Details:
 | Video links are checked first without a JavaScript engine, then on the full route | Faster on Android; the Windows build has no engine |
 | Android keeps a shared link until its video has been read | The page can load twice at start |
 | "Open lanes" design: one blue for movement, main action and place; no gradients, glows or card grids | Chosen on 25 December 2026; tokens in `src/styles/index.css` |
+| Android builds its own Python 3.14 with OpenSSL 4.1 | Some sites refuse the connections of older ones (section 7, item 1). Branch only |
 | Logo: five lanes forming a V, drawn by `tools/brand/make-icons.py` | Never edit icon files by hand |
 | No ads. YouTube stays supported. The APK is published on GitHub | Owner's decisions, 24 December 2026 |
 | Sites that mainly offer unlicensed content get no dedicated support | See section 12 |
@@ -88,7 +89,7 @@ so the real interface is tested in a browser against the real engine. Details:
   files (setup.exe, MSI, three APKs, two checksum lists). Earlier tags: 0.1.0,
   0.2.0, 0.2.1, 0.3.0.
 - `b0513d4` is one commit after the tag and changes only build scripts.
-- Remote branches: `main`; `android` (at 0.4.0, part of `main`); `stress` and
+- Remote branches: `main`; `android-impersonation` (section "First task", not merged); `android` (at 0.4.0, part of `main`); `stress` and
   `diag/windows-paths` (old experiments, kept; the owner may delete them).
 - The workspace of the previous session holds two stashes from 19 and 20 December.
   They are earlier drafts of work that is committed. They are not on GitHub.
@@ -135,6 +136,25 @@ so the real interface is tested in a browser against the real engine. Details:
 - Reported by the owner, not read there: CI passed; Android passed on the second
   attempt, the first failed because the emulator image download was cut off.
 
+### Branch `android-impersonation`, code `21d8e4f`, 26 December
+
+| Check | Result | Known from |
+|---|---|---|
+| Format, clippy, Rust tests | clean, 98 passed | Linux, on `7ddabb3`; same Rust code |
+| Typecheck, build, Playwright | clean, 13 of 13 | Linux, on `7ddabb3`; same interface |
+| CI, Windows and Linux | passed | run 52013234729 |
+| Windows installer built, installed, started | passed on `a1a3c27`; later commits change only the Android test | run 52007719543 |
+| Android, 4 emulator runs | all required checks passed, first attempt | run 52013234736 |
+| Update from the published 0.4.0 with the permanent key | old download kept, new one added | same run |
+
+- APK for 64-bit ARM: 61.8 MB in 0.4.0, now 65.1 MB. For 32-bit ARM: 54.8, now 57.2 MB.
+- Time to unpack the tools on the emulators: 6.8 to 12.8 s in 0.4.0 (4 runs), 5.9 to
+  9.6 s now (4 runs), but up to 14.3 s in earlier runs with the same Python. They vary
+  too much to show a difference. Not measured on a phone.
+- YouTube refused the test machines again, before and after.
+- An earlier run failed once because the emulator went offline during `adb root`; the
+  test now reconnects.
+
 ### Benchmark repeated today
 
 Linux, 2 processors, version 0.4.0, 25 MiB, 6 runs per tool, every file checked.
@@ -155,8 +175,8 @@ Same picture as on 20 December: no change for better or worse since then.
      request with the network signature of a real browser. That needs `curl_cffi`.
      The official `yt-dlp.exe` contains it (0.17.0). The Android app does not: its
      Python has only `Cryptodome` and `mutagen`.
-   - Verified: yt-dlp warns when impersonation is missing, but VELOCITY starts it
-     with `--no-warnings`, so nobody sees it.
+   - Verified: yt-dlp warns when impersonation is missing, but VELOCITY 0.4.0 starts
+     it with `--no-warnings`, so nobody sees it. The branch removed that option.
    - **Shown on the owner's PC** (Windows 10, 26 December, same network, Python
      3.12.10, yt-dlp 2026.12.12, 3 rounds in changing order): without `curl_cffi`
      the site refused 3 of 3 requests; with it, the only difference, 3 of 3 worked
@@ -175,8 +195,14 @@ Same picture as on 20 December: no change for better or worse since then.
    - The two send the same ciphers and encodings, but a different TLS greeting:
      order of extensions, groups and signatures. That is very likely what the site
      judges; the test changed the whole Python, so it does not separate the parts.
-   - `classify_stderr` turns 410 into `Unavailable`, so this refusal can also be
-     shown as a removed video.
+   - **Fix on the branch `android-impersonation`**: `tools/android/build-python.py`
+     builds Python 3.14.11 with OpenSSL 4.1.1 from Termux's recipes, all pinned.
+     **Not yet confirmed in the app on the phone.** The site may refuse this version
+     too one day.
+   - If yt-dlp could not appear as a browser and the site answers 403 or 410, the
+     error code is now `browser_only`; the phone then names the Windows version.
+   - Before that, `classify_stderr` turned 410 into `Unavailable`, so this
+     refusal could be shown as a removed video.
 2. **Adaptive mode on servers that refuse more than 4 connections** is 18 % slower
    than aria2 and 23 % slower than fixed 8. Trace of two runs today: 2 connections
    until 0.66 s, 4 until about 1.2 s, then 8, refused within 35 ms, back to 4 until
@@ -216,7 +242,8 @@ YouTube was discussed, not started. The Play Store's rules do not fit the full a
 
 ## 9. Priorities, in order
 
-1. The 403 on Android (section 7, item 1). Asked for by the owner.
+1. The 403 on Android (section 7, item 1): fixed on a branch, waits for the check on the
+   owner's phone.
 2. Full Windows validation of 0.4.0 with `validate.ps1` on a real PC.
 3. The lost second on servers that refuse more than 4 connections.
 4. Real downloads: VELOCITY and curl back to back on the owner's line, at least 5
@@ -300,7 +327,8 @@ about 20 minutes. If one fails on a busy download server, rerun the failed job.
 | `apps/desktop/src/styles/index.css`, `src/components/` | Design tokens and shared parts |
 | `apps/desktop/src/features/extractor/errors.ts` | Texts for failed links |
 | `apps/desktop/e2e/` | Interface tests |
-| `tools/android/fetch-runtime.py`, `emulator-test.mjs` | Python and FFmpeg for Android; phone tests |
+| `tools/android/build-python.py` | Builds Python for Android from pinned sources |
+| `tools/android/fetch-runtime.py`, `emulator-test.mjs` | Puts Python and FFmpeg into the app; phone tests |
 | `tools/windows/validate.ps1` | Full check on a real PC |
 | `.github/workflows/` | `ci.yml`, `release.yml`, `android.yml` |
 
@@ -332,85 +360,25 @@ app can be updated.
 
 ## NEXT SESSION — IMMEDIATE ACTION PLAN
 
-### First task: find out why Android gets 403 where Windows does not
+### First task: the owner's phone check of the new Android Python
 
-**Why first.** The owner asked for it, it makes a whole group of sites unusable on
-phones, and the message in the app hides the reason.
+**State.** The cause of the 403 is proven (section 7, item 1). The owner chose the
+newer Python without `curl_cffi` on 26 December. It is built and tested on the
+branch `android-impersonation`, code `21d8e4f`, and **not merged or released**.
 
-**State.** Step 1 is done on the PC, see section 7, item 1: a missing `curl_cffi`
-gets the link refused, but with 410 instead of the phone's 403. **The owner chose A**
-on 26 December and allowed the exception in `CLAUDE.md`. The proof then showed that a
-newer Python with OpenSSL 4.1.1 is enough on the phone, without `curl_cffi`. The ways
-to build it were compared for the owner. Order from here:
-wait for the owner's yes; build on the branch `android-impersonation`; include B for
-phones that cannot use it. No app code has been written.
+**Open, in this order:**
 
-**Step 1: prove the cause.** Same link, same network, on the owner's PC:
+1. The owner installs the test APK (artifact `VELOCITY-android-arm64` of run
+   52013234736) over 0.4.0 and checks: old downloads still listed, the refused link
+   opens **and downloads**, a YouTube link still works.
+2. If the link still gets 403: the message must now name the Windows version. Compare
+   with Termux again before changing anything. `curl_cffi` for 64-bit ARM is the next
+   step; the exception for it is in `CLAUDE.md`. It worked on the phone with
+   Python 3.14.
+3. After the owner's yes: merge into `main`. A release needs a separate yes.
 
-```powershell
-yt-dlp.exe --version
-yt-dlp.exe --list-impersonate-targets          # the official exe lists real browsers
-yt-dlp.exe -J --skip-download "<link>"         # expected: works
-# the same release without curl_cffi, like on the phone (needs Python):
-py -m venv novc; novc\Scripts\pip install yt-dlp
-novc\Scripts\yt-dlp --list-impersonate-targets # expected: all "unavailable"
-novc\Scripts\yt-dlp -v -J --skip-download "<link>"
-```
-
-- Second one fails with 403 and an impersonation warning: cause proven, go on.
-- Both work: the cause is elsewhere. Try the phone on the PC's Wi-Fi, then on
-  mobile data, and collect yt-dlp's output on Android with `-v`.
-
-The owner has the link. It is not written here because this repository is public.
-
-**Step 2: the owner decides.** Impersonation presents yt-dlp to the site as a
-browser. The Windows version already does this through the official `yt-dlp.exe`,
-but the rules in section 12 say not to get around access restrictions. Ask before
-writing code:
-
-- **A. Same behaviour as Windows.** Known obstacles: ready-made Android builds of
-  `curl_cffi` (0.17.1) exist only for 64-bit ARM and Python 3.13 or later, while
-  the app has Python 3.12 (`yausername/youtubedl-android`, pinned commit). Its
-  dependency `cffi` has no Android build on PyPI. The emulators are x86_64, so
-  CI could not test it; a real phone would be needed. This is a large change.
-- **B. An honest message.** Detect that impersonation is missing and say that this
-  site works only in the Windows version. Go by yt-dlp's warning together with a
-  refusal (403 or 410), not by 403 alone. Small and safe, and useful even with A
-  for 32-bit phones.
-
-Do not imitate a browser in other ways, for example with a false `User-Agent`.
-
-**Files to inspect**
-
-- `crates/velocity-extractor/src/lib.rs`: `base_cmd` (`--no-warnings`),
-  `classify_stderr` (`Refused`), `dump_json`, and the tests at the end
-- `apps/desktop/src/features/extractor/errors.ts` (`refused`)
-- `tools/android/fetch-runtime.py`; `src-tauri/src/android.rs`; `Tools.kt` in
-  `gen/android/app/src/main/java/com/velocity/downloader/`, which unpacks Python
-- In yt-dlp: `yt_dlp/networking/_curlcffi.py`, `impersonate` in `extractor/common.py`
-
-**Commands before changing anything**
-
-```sh
-git status -sb && git log -1 --oneline
-cargo test --workspace
-cargo test -p velocity-extractor
-```
-
-**Expected results.** Clean tree, 95 tests passing, and a written proof or
-disproof of the cause with yt-dlp's real output.
-
-**Acceptance criteria**
-
-- The cause is shown by an experiment, not assumed.
-- B: a new test feeds yt-dlp's real text to `classify_stderr` and gets a separate error
-  code; the app shows it in both themes; an ordinary 403 keeps its message.
-- A: the link opens and downloads on the owner's phone; YouTube still works there;
-  the size and start time of the app before and after are reported.
-- Windows behaves as before.
-
-**Before moving on.** All commands of section 10 pass, the four Android runs are
-green, and the owner has confirmed the result on the phone.
+No 32-bit phone has run it. Do not imitate a browser in other ways, for example with
+a false `User-Agent`.
 
 ### Second task: Windows validation of 0.4.0
 
