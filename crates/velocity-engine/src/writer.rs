@@ -8,7 +8,7 @@
 //! the written set: checkpoint ⇒ data durable.
 
 use bytes::Bytes;
-use std::{fs::File, io, thread};
+use std::{fs::File, future::Future, io, thread};
 use tokio::sync::{mpsc, oneshot};
 use velocity_core::{ByteRange, RangeSet};
 
@@ -63,13 +63,17 @@ impl WriterHandle {
         }
     }
 
-    pub async fn sync(&self) -> io::Result<RangeSet> {
-        let (tx, rx) = oneshot::channel();
-        self.tx
-            .send(Msg::Sync(tx))
-            .await
-            .map_err(|_| io::Error::other("writer gone"))?;
-        rx.await.map_err(|_| io::Error::other("writer gone"))?
+    /// Does not borrow the handle, so that it can run beside the download.
+    pub fn sync(&self) -> impl Future<Output = io::Result<RangeSet>> + Send + 'static {
+        let writer = self.tx.clone();
+        async move {
+            let (tx, rx) = oneshot::channel();
+            writer
+                .send(Msg::Sync(tx))
+                .await
+                .map_err(|_| io::Error::other("writer gone"))?;
+            rx.await.map_err(|_| io::Error::other("writer gone"))?
+        }
     }
 
     pub async fn finish(mut self) -> io::Result<RangeSet> {

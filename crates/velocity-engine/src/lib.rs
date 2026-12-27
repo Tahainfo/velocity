@@ -573,6 +573,7 @@ impl Job {
         let mut measuring: Option<(Instant, u64)> = None;
         let mut last_was_reduction = false;
         let mut last_ckpt = Instant::now();
+        let mut saving: Option<tokio::task::JoinHandle<std::io::Result<()>>> = None;
         let mut ema: f64 = 0.0;
         let mut peak: f64 = 0.0;
         let mut seen_rate_limits = 0u64;
@@ -721,17 +722,26 @@ impl Job {
                 }
             }
             // ---- checkpoint ----
-            if ranged && last_ckpt.elapsed() >= Duration::from_millis(opts.checkpoint_interval_ms) {
-                last_ckpt = Instant::now();
-                match writer.sync().await {
-                    Ok(set) => {
-                        let cp = make_checkpoint(&self.req.url, &remote, set);
-                        let path = paths.checkpoint.clone();
-                        let _ =
-                            tokio::task::spawn_blocking(move || checkpoint::save(&path, &cp)).await;
-                    }
-                    Err(e) => break EndReason::Fatal(VelocityError::Io(e)),
+            // Beside this loop, one at a time: a slow disk can need seconds, and
+            // pause, progress and new connections must not wait for it.
+            if let Some(done) = saving.take_if(|s| s.is_finished()) {
+                if let Ok(Err(e)) = done.await {
+                    break EndReason::Fatal(VelocityError::Io(e));
                 }
+            }
+            if ranged
+                && saving.is_none()
+                && last_ckpt.elapsed() >= Duration::from_millis(opts.checkpoint_interval_ms)
+            {
+                last_ckpt = Instant::now();
+                let synced = writer.sync();
+                let (url, remote) = (self.req.url.clone(), remote.clone());
+                let path = paths.checkpoint.clone();
+                saving = Some(tokio::spawn(async move {
+                    let cp = make_checkpoint(&url, &remote, synced.await?);
+                    let _ = tokio::task::spawn_blocking(move || checkpoint::save(&path, &cp)).await;
+                    Ok(())
+                }));
             }
         };
 
@@ -745,6 +755,11 @@ impl Job {
             if let Ok((_, Err(e))) = r {
                 fatal.get_or_insert(e);
             }
+        }
+        // A save that is still running must not replace the last one below, or
+        // bring back a file that is removed. A failed writer shows in `finish`.
+        if let Some(s) = saving {
+            let _ = s.await;
         }
         let retries = ctx.retries.load(Acquire);
         let fetched = ctx.fetched.load(Acquire);

@@ -509,6 +509,50 @@ async fn a_complete_download_does_not_need_its_progress_file() {
     assert_content(&out.path.unwrap(), 9, 3_000_000);
 }
 
+/// Seen on a Windows test machine: while the disk was slow to secure the data,
+/// a pause was not noticed for seconds and no connection was added.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_disk_does_not_hold_up_progress_or_pause() {
+    let s = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    // writing to a named pipe waits until somebody reads it: a disk that hangs
+    let pipe = dir.path().join("fixture-9-60000000.bin.velocity.json.tmp");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let mut r = req(
+        s.url("/file/60000000?seed=9&rate=1000000"),
+        dir.path(),
+        ConcurrencyMode::Fixed { n: 4 },
+    );
+    r.options.checkpoint_interval_ms = 50;
+    let h = engine().start(r);
+    let progress = h.progress.clone();
+    let now = || progress.borrow().downloaded_bytes;
+    tokio::time::sleep(Duration::from_millis(1000)).await; // the save hangs by now
+    let before = now();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let during = now();
+
+    h.pause();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let sent = s.state.stats.bytes_sent.load(Relaxed);
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let sent_later = s.state.stats.bytes_sent.load(Relaxed);
+
+    let read = tokio::task::spawn_blocking(move || std::fs::read(pipe)); // the disk works again
+    let o = h.wait().await.unwrap();
+    read.await.unwrap().unwrap();
+    assert!(during > before, "progress stood still at {before} bytes");
+    assert_eq!(sent, sent_later, "still downloading 0.5 s after the pause");
+    assert_eq!(o.state, DownloadState::Paused);
+    // what was saved last is the state at the pause, not the save that hung
+    let ck = format!("{}.velocity.json", o.path.unwrap());
+    let saved: velocity_core::Checkpoint =
+        serde_json::from_slice(&std::fs::read(ck).unwrap()).unwrap();
+    assert_eq!(saved.completed.covered(), o.bytes);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancel_removes_partial_files() {
     let s = server().await;
