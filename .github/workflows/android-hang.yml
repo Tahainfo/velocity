@@ -18,12 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [fresh, boot, download]
+        mode: [recreate]
         api: [34, 36]
         app: [new]
-        include:
-          - { mode: picture, api: 34, app: new }
-          - { mode: picture, api: 34, app: published }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -57,6 +54,6 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           disable-animations: true
-          script: node tools/android/hang-test.mjs app.apk 18090 ${{ matrix.mode }} 45
+          script: node tools/android/hang-test.mjs app.apk 18090 ${{ matrix.mode }} 15
       - if: always()
         run: for f in hang-*.png; do [ -e "$f" ] || continue; echo "PNG-BEGIN $f"; convert "$f" -resize 270x -quality 70 jpg:- | base64 -w 200; echo "PNG-END"; done

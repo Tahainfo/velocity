@@ -5,6 +5,8 @@
 // Modes: fresh     app data cleared before each start (tools are unpacked again)
 //        boot      the same, right after a restart of Android
 //        download  one start, then downloads while the page asks for the list
+//        recreate  Android builds a new window again and again while replies are
+//                  on their way (a change of the font size does that)
 //        picture   like fresh, judged only by the screen: also for release builds
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -110,18 +112,37 @@ async function freshStart() {
   sh("logcat -c; echo 3 > /proc/sys/vm/drop_caches; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard");
   sh(`am start -W -n ${PKG}/.MainActivity`);
 }
-if (mode === "download") {
+if (mode === "download" || mode === "recreate") {
   await freshStart();
   let page;
-  for (const end = Date.now() + 60_000; !page && Date.now() < end; await sleep(500)) page = await connect().catch(() => null);
+  for (const end = Date.now() + 60_000; Date.now() < end; await sleep(500)) {
+    page = await connect().catch(() => null);
+    if (await page?.run("document.querySelector('h1')?.textContent").catch(() => "")) break;
+    page?.close();
+  }
   const s = JSON.parse(await ask(page, "get_settings"));
   await ask(page, "save_settings", { settings: { ...s, allowPrivateNetwork: true } });
 }
+let oldPages = 0;
 while (Date.now() < END) {
   n++;
   let page;
   try {
-    if (mode === "download") {
+    if (mode === "recreate") {
+      page = await connect();
+      if (n % 40 === 1) await ask(page, "add_download", { url: `http://10.0.2.2:${port}/file/200000000?seed=${n}&pool=r${n}&pool_rate=3000000` });
+      await page.run(`(() => { for (let i = 0; i < 60; i++) window.__TAURI_INTERNALS__.invoke("velocity", { cmd: "list_downloads", args: {} }).catch(() => {}); return 1; })()`);
+      sh(`settings put system font_scale ${n % 2 ? "1.15" : "1.0"}`);
+      page.close();
+      page = null;
+      let last, title = "";
+      for (const end = Date.now() + 25_000; !title && Date.now() < end; await sleep(200))
+        try { page ??= await connect(); title = await page.run("document.querySelector('h1')?.textContent ?? ''", 3000); } catch (e) { last = e; page?.close(); page = null; }
+      if (!title) throw new Error(`FROZEN after a new window (${last?.message})`);
+      const list = await (await fetch("http://127.0.0.1:9333/json", { signal: AbortSignal.timeout(5000) })).json();
+      oldPages = Math.max(oldPages, list.filter((t) => t.type === "page").length - 1);
+      await sleep(300);
+    } else if (mode === "download") {
       page = await connect();
       const add = await ask(page, "add_download", { url: `http://10.0.2.2:${port}/file/60000000?seed=${n}&pool=h${n}&rate=2500000` });
       if (add.startsWith("error")) throw new Error(add);
@@ -153,10 +174,14 @@ while (Date.now() < END) {
     bad++;
     console.log(`${n}: ${e.message}`);
     await evidence(e.message, page).catch((e2) => console.log("evidence:", e2.message));
+    if (mode === "recreate") {
+      await freshStart().catch(() => {});
+      await sleep(15_000);
+    }
   }
   quiet(() => page?.close());
   if (n % 10 === 0) console.log(`${n} runs, ${bad} failed, ${calls} calls`);
 }
 sizes.sort((a, b) => a - b);
-console.log(`RESULT mode ${mode} API ${sdk}: ${n} runs, ${bad} failed, ${calls} calls; picture ${sizes[0]} to ${sizes.at(-1)} bytes`);
+console.log(`RESULT mode ${mode} API ${sdk}: ${n} runs, ${bad} failed, ${calls} calls; picture ${sizes[0]} to ${sizes.at(-1)} bytes; most old pages at once ${oldPages}`);
 process.exit(0);
