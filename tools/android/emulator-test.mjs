@@ -76,7 +76,7 @@ const limit = (ms, what, p) => {
   let t;
   return Promise.race([p, new Promise((_, no) => (t = setTimeout(() => no(new Error(`no answer in ${ms / 1000} s: ${what}`)), ms)))]).finally(() => clearTimeout(t));
 };
-function evaluate(expression, ms = 100_000) {
+function ask(expression, ms) {
   const id = nextId++;
   const socket = ws;
   const answer = new Promise((yes, no) => {
@@ -94,8 +94,41 @@ function evaluate(expression, ms = 100_000) {
   });
   return limit(ms, expression.slice(0, 80), answer);
 }
+let attaching = false;
+/**
+ * Run something in the page. Android can replace the window, on a new emulator soon
+ * after its start; the page of the old one is then closed. Go to the new page then,
+ * but only if Android's own log says so: any other silence is a fault of the app.
+ */
+async function evaluate(expression, ms = 100_000) {
+  try {
+    return await ask(expression, ms);
+  } catch (e) {
+    if (attaching || !/^no answer|^page closed/.test(e.message) || !(await replaced())) throw e;
+    await moveOn();
+    throw new Error(`Android replaced the window (${e.message})`);
+  }
+}
+const windowChanges = () => sh("logcat -b events -d").split("\n").filter((l) => /wm_relaunch_(resume_)?activity/.test(l) && l.includes(PKG));
+let known = 0;
+/** Go to the page of the new window. */
+async function moveOn() {
+  const log = windowChanges();
+  if (log.length <= known) throw new Error("the page was replaced, but Android's log has no change of the window");
+  console.log(`Android replaced the window: ${log.at(-1).trim()}`);
+  await attach();
+}
 /** Connect to the page; again after each restart of the app. */
 async function attach() {
+  attaching = true;
+  try {
+    await findPage();
+    known = windowChanges().length;
+  } finally {
+    attaching = false;
+  }
+}
+async function findPage() {
   ws?.close();
   await until("the app's page", async () => {
     const id = pid();
@@ -150,11 +183,16 @@ async function call(cmd, args = {}) {
   const start = `((window.__r ??= {}).${key} = "waiting", window.__TAURI_INTERNALS__.invoke("velocity", ${JSON.stringify({ cmd, args })}).then(
     (ok) => (window.__r.${key} = JSON.stringify({ ok })), (e) => (window.__r.${key} = JSON.stringify({ error: e.code + ": " + (e.message ?? e) }))), 1)`;
   const askAgain = () => {
-    console.log(`Android replaced the window during ${cmd}`);
     if (!READS.has(cmd)) throw new Error(`${cmd}: Android replaced the window`);
     return call(cmd, args);
   };
-  await evaluate(start, 10_000);
+  const page = ws.url;
+  try {
+    await evaluate(start, 10_000);
+  } catch (e) {
+    if (ws.url === page) throw e;
+    return askAgain();
+  }
   let look = Date.now() + 5_000;
   for (const end = Date.now() + 100_000; Date.now() < end; ) {
     let r;
@@ -163,17 +201,16 @@ async function call(cmd, args = {}) {
     if (Date.now() > look) {
       look = Date.now() + 5_000;
       if (await replaced()) {
-        await attach();
+        await moveOn();
         return askAgain();
       }
     }
     try {
       r = await evaluate(`(() => { const r = window.__r?.${key} ?? "gone"; if (r !== "waiting") delete window.__r?.${key}; return r; })()`, 5000);
     } catch (e) {
-      console.log(`debugging connection lost during ${cmd} (${e.message}), connecting again`);
-      const page = ws.url;
-      await attach();
       if (ws.url !== page) return askAgain();
+      console.log(`debugging connection lost during ${cmd} (${e.message}), connecting again`);
+      await attach();
       continue;
     }
     if (r === "waiting") {
@@ -351,6 +388,7 @@ await step("Android replaces the window during a download, again and again", asy
   await attach();
   await call("add_download", { url: `${SRV}/file/60000000?seed=31&pool=window&pool_rate=2500000` });
   const mine = (d) => d.url.includes("pool=window");
+  const before = windowChanges().length;
   for (let i = 0; i < 12; i++) {
     if (i) await attach(); // the page before is closed
     // many replies on their way at the moment of the change
@@ -361,12 +399,14 @@ await step("Android replaces the window during a download, again and again", asy
   }
   await attach();
   if ((await heading()) === "") throw new Error("empty page");
+  const changes = windowChanges().length - before;
+  if (changes < 12) throw new Error(`Android's log has only ${changes} new windows`);
   const d = await done(mine, 120_000);
   const old = (await pages()).length - 1;
   if (old) throw new Error(`${old} old pages are still running`);
   const want = sha(Buffer.from(await (await fetch(`${HOST}/file/60000000?seed=31`)).arrayBuffer()));
   if (sha(fs.readFileSync(pull(d.finalPath))) !== want) throw new Error("content differs");
-  return "12 new windows, sha256 equal, no old page left";
+  return `${changes} new windows, sha256 equal, no old page left`;
 });
 
 await step("pause and resume", async () => {
