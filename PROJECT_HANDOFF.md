@@ -155,6 +155,25 @@ so the real interface is tested in a browser against the real engine. Details:
 - An earlier run failed once because the emulator went offline during `adb root`; the
   test now reconnects.
 
+### Engine fix `b008eee`, found by an emulator run on 27 December
+
+- One run of four (52026977471, Android 16) lost a finished 60 MB download: "i/o error:
+  File exists (os error 17)". All bytes were on disk; the last save of the progress
+  file (`.velocity.json`) was refused, and that alone failed the download. The refusal
+  fits Android's media service, which rejects a new file whose name its database still
+  lists; the log does not name the refused file, so this part is the likely reading.
+  Published versions, 0.4.0 included, have the same code, on Windows too.
+- Fix: a second temporary name when the first is refused; and a complete download no
+  longer depends on that file. Two tests failed before and pass now.
+- Rust tests on Linux: 100 passed; clippy clean. Benchmark, old and new alternating, 30 runs
+  each, no failed run. Median seconds before / after: 429 above 4 connections, adaptive
+  5.48 / 5.48, fixed 8 4.69 / 4.71; 12 Mbit/s per connection, adaptive 3.04 / 3.04,
+  fixed 8 2.29 / 2.29.
+- On `b008eee`: CI on Windows and Linux (run 52031732018), the Windows installer with
+  the app step (run 52031752984) and all four emulator runs, first attempt (run
+  52031731997) passed. The refusal is rare, so passing runs alone do not prove the fix;
+  the two tests do. Not yet on the owner's phone or PC.
+
 ### Benchmark repeated today
 
 Linux, 2 processors, version 0.4.0, 25 MiB, 6 runs per tool, every file checked.
@@ -370,7 +389,8 @@ branch `android-impersonation`, code `21d8e4f`, and **not merged or released**.
 26 December that it works well. Asked again, they confirmed that the old downloads
 are still listed and that a YouTube link works.
 
-**Open:** the owner's yes to merge into `main`. A release needs a separate yes. If a
+**Open:** the owner's yes to merge into `main`, which also brings the engine fix
+`b008eee` (section 6). A release needs a separate yes. If a
 site refuses the app again, compare with Termux first; `curl_cffi` for 64-bit ARM is
 the next step, and the exception for it is in `CLAUDE.md`.
 
