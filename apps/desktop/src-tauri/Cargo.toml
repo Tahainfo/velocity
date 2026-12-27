@@ -34,6 +34,10 @@ tauri-plugin-single-instance = "2"
 jni = "0.21"
 velocity-media = { path = "../../../crates/velocity-media" }
 
+# One change that keeps the Android app from freezing, see patches/wry/README.md
+[patch.crates-io]
+wry = { path = "patches/wry" }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

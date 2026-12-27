@@ -77,6 +77,10 @@ jobs:
           pattern: python-*
           path: tools/android/python
           merge-multiple: true
+      - name: The patched wry is in use (patches/wry/README.md)
+        run: |
+          cd apps/desktop/src-tauri
+          if grep -A2 '^name = "wry"' Cargo.lock | grep -q source; then echo "::error::Cargo.lock uses wry from crates.io, not patches/wry"; exit 1; fi
       - name: Prepare Python, FFmpeg, QuickJS and yt-dlp
         run: python3 tools/android/fetch-runtime.py
       - working-directory: apps/desktop

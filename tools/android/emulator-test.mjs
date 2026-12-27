@@ -138,14 +138,32 @@ const fill = (label, text) =>
 // The page keeps the answer and the test asks for it, because the debugging
 // connection itself sometimes goes silent. An answer that the app never gives
 // still fails here after 100 seconds.
+const READS = new Set(["list_downloads", "stats", "get_settings", "app_info", "diagnostics", "recent_logs", "inspect_url", "media_probe"]);
+const pages = async () => (await (await fetch("http://127.0.0.1:9333/json", { signal: AbortSignal.timeout(5000) })).json()).filter((t) => t.type === "page");
+const replaced = async () => {
+  const list = await pages().catch(() => []);
+  return list.some((t) => t.webSocketDebuggerUrl !== ws.url && JSON.parse(t.description || "{}").attached);
+};
 let calls = 0;
 async function call(cmd, args = {}) {
   const key = `r${++calls}`;
   const start = `((window.__r ??= {}).${key} = "waiting", window.__TAURI_INTERNALS__.invoke("velocity", ${JSON.stringify({ cmd, args })}).then(
     (ok) => (window.__r.${key} = JSON.stringify({ ok })), (e) => (window.__r.${key} = JSON.stringify({ error: e.code + ": " + (e.message ?? e) }))), 1)`;
   await evaluate(start, 10_000);
+  let look = Date.now() + 5_000;
   for (const end = Date.now() + 100_000; Date.now() < end; ) {
     let r;
+    // Android can replace the window, on a new emulator soon after its start. The
+    // reply then goes to the new page: ask again there, if asking twice is harmless.
+    if (Date.now() > look) {
+      look = Date.now() + 5_000;
+      if (await replaced()) {
+        console.log(`Android replaced the window during ${cmd}`);
+        await attach();
+        if (!READS.has(cmd)) throw new Error(`${cmd}: Android replaced the window`);
+        return call(cmd, args);
+      }
+    }
     try {
       r = await evaluate(`(() => { const r = window.__r?.${key} ?? "gone"; if (r !== "waiting") delete window.__r?.${key}; return r; })()`, 5000);
     } catch (e) {
@@ -236,7 +254,7 @@ await step("bundled Python is the one we build, with all its parts", async () =>
 
 await step("local addresses are refused by default", async () => {
   const e = await call("inspect_url", { url: `${SRV}/file/10` }).then(() => null, (e) => e);
-  if (!e) throw new Error("not refused");
+  if (!e?.message.includes("blocked by network policy")) throw new Error(e ? `not the expected refusal: ${e.message}` : "not refused");
   return e.message;
 });
 await call("save_settings", { settings: { ...(await call("get_settings")), allowPrivateNetwork: true } });
@@ -309,6 +327,28 @@ await step("download goes on after swiping the app away; the app opens again", a
   const want = sha(Buffer.from(await (await fetch(`${HOST}/file/40000000?seed=7`)).arrayBuffer()));
   if (sha(fs.readFileSync(pull(e.finalPath))) !== want) throw new Error("content differs");
   return `40 MB, sha256 equal, finished without a window in the same process (${before})`;
+});
+
+// A change of the font size makes Android build a new window, like a change of the
+// wallpaper colors. The app could freeze then, and the old page went on.
+await step("Android replaces the window during a download, again and again", async () => {
+  await attach();
+  await call("add_download", { url: `${SRV}/file/60000000?seed=31&pool=window&pool_rate=2500000` });
+  const mine = (d) => d.url.includes("pool=window");
+  for (let i = 0; i < 12; i++) {
+    // many replies on their way at the moment of the change
+    await evaluate(`(() => { for (let i = 0; i < 60; i++) window.__TAURI_INTERNALS__.invoke("velocity", { cmd: "list_downloads", args: {} }).catch(() => {}); return 1; })()`, 5000);
+    sh(`settings put system font_scale ${i % 2 ? "1.0" : "1.15"}`);
+    await sleep(1200);
+  }
+  await attach();
+  if ((await heading()) === "") throw new Error("empty page");
+  const d = await done(mine, 120_000);
+  const old = (await pages()).length - 1;
+  if (old) throw new Error(`${old} old pages are still running`);
+  const want = sha(Buffer.from(await (await fetch(`${HOST}/file/60000000?seed=31`)).arrayBuffer()));
+  if (sha(fs.readFileSync(pull(d.finalPath))) !== want) throw new Error("content differs");
+  return "12 new windows, sha256 equal, no old page left";
 });
 
 await step("pause and resume", async () => {

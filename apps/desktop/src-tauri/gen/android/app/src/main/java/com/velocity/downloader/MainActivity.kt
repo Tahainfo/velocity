@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -46,6 +48,27 @@ class MainActivity : TauriActivity() {
   override fun onStop() {
     super.onStop()
     visible = false
+  }
+
+  private var page: WebView? = null
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    page = webView
+  }
+
+  /**
+   * Android makes a new activity after some changes of settings, and Tauri then
+   * loads the page again. It does not close the old page, which would go on in the
+   * background and wait for replies that go to the new one.
+   */
+  override fun onDestroy() {
+    super.onDestroy()
+    page?.let {
+      (it.parent as? ViewGroup)?.removeView(it)
+      it.destroy()
+    }
+    page = null
   }
 
   companion object {

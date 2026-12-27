@@ -5,6 +5,11 @@
 The interface uses the typeface Archivo (SIL Open Font License 1.1,
 <https://github.com/Omnibus-Type/Archivo>).
 
+## Web view
+
+VELOCITY is built with Tauri (MIT or Apache 2.0). It contains a copy of its part
+`wry` 0.58.2 with one change, described in `apps/desktop/src-tauri/patches/wry`.
+
 ## Windows
 
 VELOCITY itself is MIT licensed (see `LICENSE`). The installers published on
