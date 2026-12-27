@@ -81,6 +81,7 @@ emulators (x86_64) for every change. It covers:
 - a file over several connections, pause and resume, checked by SHA-256
 - downloading with the screen off, and after the app is swiped away
 - merging separate video and audio, sound only, an Arabic title
+- Android replacing the window during a download, 12 times
 - links shared by other apps, opening a finished video, the back gesture
 - the release build: installation, start, tools and a download over HTTPS
 
@@ -89,6 +90,10 @@ gave no answer over the debugging connection (in the one captured fully, the app
 itself was idle and healthy), and more than 2 million calls from the page to the app with no lost answer (slowest:
 0.2 s). On Android 16 the page stopped responding after about 500,000 calls in
 a row, which corresponds to some 35 hours of watching a download on screen.
+
+The rare missing answers had a cause: on 27 December the app was found to freeze, or
+the test to use an old page, when Android replaced the window. Fixed in 0.4.1;
+`tools/android/hang-test.mjs` repeats that search.
 
 Not covered: real phones, ARM processors, Android 7 to 13 and 15, and YouTube,
 which refuses the test machines with a bot check.

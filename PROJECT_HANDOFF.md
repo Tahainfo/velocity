@@ -233,26 +233,36 @@ Same picture as on 20 December: no change for better or worse since then.
    reduction (`Waiting` in `lib.rs`). Median 5.46 to 4.82 s, needless retries 2 to 0.
 3. **Adaptive mode on throttled servers** is 40 % slower than aria2: it needs
    about 1.5 s to climb. A design choice, see section 3.
-4. **Android: a video that finishes while no window is open may be missing from the
-   gallery until Android rescans.** The log showed `Android call failed
-   command="scan" ... Null pointer` in such a run on 25 December. The effect on the
-   gallery was not checked. Code: `emit` in `src-tauri/src/android.rs`.
-5. **Android: one reply to the interface can get lost, rarely.** Seen on emulators on 25
-   December (`3317c62`) and 27 December (`4e40f93`, run 52056541825, first attempt):
-   `list_downloads` gave no answer in 100 s, while the page and the app went on and
-   answered the next calls in the same process. Not explained. In the app, one action
-   could seem to hang until the screen is opened again. Not seen on a real phone.
-   In the repeat of that run the page did not answer at all after the start; about
-   2,000 starts on 24 December had shown this twice. Also found: the emulator check
-   "local addresses are refused by default" passes on **any** error, a timeout too.
-   It must check for the code `blocked`.
+4. **Android: a file that finished without a window was missing from the media
+   library: fixed in 0.4.1.** Tauri can call Kotlin only while there is a window. Now
+   the download service, which needs none, reports the file too (`files` in `Status`,
+   `android.rs`). The new check failed on all 4 emulators before (`568abd0`) and
+   passes on all 4 after (`f55d556`).
+5. **Android: the app could freeze with a blank screen: fixed in 0.4.1.** Also in 0.4.0.
+   - Cause: Android builds a new window after some changes of settings (wallpaper
+     colors just after boot, font size). `wry` gives work to Android's main thread
+     through a queue of 8. Only that thread empties it, and while it builds the new
+     window it also adds to it. With a full queue it waited for itself for ever. The
+     thread list of a frozen app shows this.
+   - Fix: a copy of wry 0.58.2 with a queue without limit, `src-tauri/patches/wry`.
+     Its README says when to remove it. Not fixed in wry itself on 27 December.
+   - Also: Tauri left the page of the old window running, up to 352 at once in the
+     test. `MainActivity.onDestroy` now closes it. The "lost reply" of 25 and 27
+     December was the test talking to such an old page; the user's page answered.
+   - Measured with `tools/android/hang-test.mjs recreate`, Android 14 and 16 emulators:
+     before 6 freezes in 811 new windows (run 52126241312), after 0 in 3,097 (run
+     52128829045), and 0 in 106 restarts of Android. That second run still lists 15
+     failures. 13 were recorded: in 12 the test spoke to a page that was closing or
+     loading, and the app answered at once afterwards; in 1 Android ended the app
+     because the test had cleared its data. 2 of the same kinds were not recorded.
+   - Not seen or checked on a real phone.
 6. **Real lines vary.** The same GitHub file came at 6 and at 1 Mbit/s in two
    Windows runs. Not explained; needs VELOCITY and curl back to back.
-6. Sharing to VELOCITY on the owner's phone (first try) and the speed of the link
+7. Sharing to VELOCITY on the owner's phone (first try) and the speed of the link
    check: changed in 0.3.0, **not confirmed by the owner yet**.
-7. The installer is not signed, so SmartScreen warns. Playlists stop at 500 items.
+8. The installer is not signed, so SmartScreen warns. Playlists stop at 500 items.
    No sign-in support.
-8. yt-dlp ages with the app. When sites change, a new release is the only update.
+9. yt-dlp ages with the app. When sites change, a new release is the only update.
 
 ### Technical debt: documents that no longer match the code
 
@@ -281,7 +291,7 @@ YouTube was discussed, not started. The Play Store's rules do not fit the full a
 5. Benchmarks against IDM, XDM and Motrix on Windows, or a written reason why a
    fair run is impossible.
 6. The owner's phone: first share, link check speed, light theme.
-7. The Android media scan without a window.
+7. The Android media scan without a window: done.
 8. The outdated documents above.
 9. Then features, chosen with the owner. Pasting many links and a speed limit are
    the smallest useful ones.
@@ -404,13 +414,14 @@ are still listed and that a YouTube link works.
 Windows and Android, if everything passed. All passed on `0411e45`: CI twice (run
 52055094965), the Windows installer built, installed and started (run 52055093908),
 and all four Android runs (run 52055094981). Only this document changed after that.
-**Not published.** On `main` (`4e40f93`, same code) the run "API 34, round 2" of
-52056541825 failed twice: first one reply was lost (section 7, item 5), then, when
-repeated, the page gave no answer after the start. The other three runs passed. The
-owner's condition was "without any problem", so the release waits for the owner.
+The first Android run on `main` (52056541825) then failed twice. The cause was a real
+freeze, now found and fixed (section 7, item 5); the owner had asked for that before
+publishing. With the fixes, on `f55d556`: CI (52131208432) and all four Android runs
+(52131208330) passed. The Windows installer was built and started on `5dbe601`
+(52126268993); later commits change only Android files and tests.
 Claude's workspace may push branches but not tags (HTTP 403): the owner creates the
-release `v0.4.1` on github.com; the tag then builds and attaches the files.
-Next: find out whether the page itself stops, or only the test's connection to it.
+pre-release `v0.4.1` on github.com; the tag then builds and attaches the files. After
+that, change the status line in `README.md`.
 
 No 32-bit phone has run it. Do not imitate a browser in other ways, for example with
 a false `User-Agent`.
