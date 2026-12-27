@@ -392,9 +392,9 @@ branch `android-impersonation`, code `21d8e4f`, and **not merged or released**.
 are still listed and that a YouTube link works.
 
 **Merged into `main` as 0.4.1** on 27 December; the owner asked to publish it, for
-Windows and Android, if everything passed. It did, on `21c3473`: CI run 52046104580
-and Android run 52046104535. The Windows installer was built and started on
-`67558a7` (run 52043534182); only documents and pictures changed after that.
+Windows and Android, if everything passed. All passed on `0411e45`: CI twice (run
+52055094965), the Windows installer built, installed and started (run 52055093908),
+and all four Android runs (run 52055094981). Only this document changed after that.
 **The release itself:** Claude's workspace may push branches but not tags (HTTP 403),
 so the owner creates `v0.4.1` on github.com. Check the releases page for its state;
 the tag then builds and attaches the files. A release needs a separate yes. If a
