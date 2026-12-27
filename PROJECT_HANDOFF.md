@@ -256,13 +256,36 @@ Same picture as on 20 December: no change for better or worse since then.
      loading, and the app answered at once afterwards; in 1 Android ended the app
      because the test had cleared its data. 2 of the same kinds were not recorded.
    - Not seen or checked on a real phone.
-6. **Real lines vary.** The same GitHub file came at 6 and at 1 Mbit/s in two
+   - The emulator test follows a new window only when Android's own log shows the
+     change; a page that is silent for another reason fails it.
+6. **A slow disk held up the whole engine: fixed in 0.4.1.** Also in 0.4.0. The main loop
+   waited for each save of the progress (`writer.sync()`, every 250 ms). While the disk
+   needed seconds, a pause was not noticed, progress stood still and no connection was
+   added. Found because two engine tests failed together on a Windows runner (CI
+   52140324924) after nothing had finished for 4.5 s. That this runner's disk was the
+   slow part is the likely explanation, not proven. The save now runs beside the loop.
+   Test: `a_slow_disk_does_not_hold_up_progress_or_pause`, failed before, passes now
+   (not on Windows, it needs a named pipe). Old and new engine, alternating, Linux, no
+   failed run, medians in seconds:
+
+   | Case | Runs each | Adaptive, before / after | Fixed 8, before / after |
+   |---|--:|--:|--:|
+   | 50 MiB on 100 Mbit/s | 12 | 4.22 / 4.21 | 4.25 / 4.26 |
+   | 12 Mbit/s per connection | 18 | 3.04 / 3.04 | 2.29 / 2.29 |
+   | Refuses more than 4 connections | 18 | 4.82 / 4.86 | 4.70 / 4.68 |
+   | Dropped connections and errors | 18 | 4.24 / 4.22 | 4.25 / 4.29 |
+   | Killed after 2 s, then resumed | 36, fixed 12 | first 12: 4.44 / 4.62, next 24: 4.49 / 4.49 | 4.34 / 4.33 |
+   | 1 GiB from memory, 7 to 8 Gbit/s | 20, fixed 40 | 1.07 / 1.08 | 1.11 / **1.15** |
+
+   The last value is a real loss of 3.5 %, seen twice. Accepted: no real line is that
+   fast, and the pause matters more. Its exact cause was not looked for.
+7. **Real lines vary.** The same GitHub file came at 6 and at 1 Mbit/s in two
    Windows runs. Not explained; needs VELOCITY and curl back to back.
-7. Sharing to VELOCITY on the owner's phone (first try) and the speed of the link
+8. Sharing to VELOCITY on the owner's phone (first try) and the speed of the link
    check: changed in 0.3.0, **not confirmed by the owner yet**.
-8. The installer is not signed, so SmartScreen warns. Playlists stop at 500 items.
+9. The installer is not signed, so SmartScreen warns. Playlists stop at 500 items.
    No sign-in support.
-9. yt-dlp ages with the app. When sites change, a new release is the only update.
+10. yt-dlp ages with the app. When sites change, a new release is the only update.
 
 ### Technical debt: documents that no longer match the code
 
@@ -416,9 +439,9 @@ Windows and Android, if everything passed. All passed on `0411e45`: CI twice (ru
 and all four Android runs (run 52055094981). Only this document changed after that.
 The first Android run on `main` (52056541825) then failed twice. The cause was a real
 freeze, now found and fixed (section 7, item 5); the owner had asked for that before
-publishing. With the fixes, on `f55d556`: CI (52131208432) and all four Android runs
-(52131208330) passed. The Windows installer was built and started on `5dbe601`
-(52126268993); later commits change only Android files and tests.
+publishing. Checks on `main` then showed the slow disk fault (section 7, item 6), also
+fixed. With all fixes, on `13ad92d`: CI and all four Android runs passed. For `main`,
+see the runs of its last commit on GitHub.
 Claude's workspace may push branches but not tags (HTTP 403): the owner creates the
 pre-release `v0.4.1` on github.com; the tag then builds and attaches the files. After
 that, change the status line in `README.md`.

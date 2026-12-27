@@ -108,7 +108,7 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 
 > **Status: 0.4.0 is the newest published pre-release.** 0.4.1 is prepared but not published yet. Every change is tested on Windows and Linux, and on Android 14 and 16 emulators.
 >
-> **Real devices:** test builds made shortly before 0.4.1 were checked on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads ([report](docs/WINDOWS_VALIDATION.md)), and on one Android 12 phone. The last fixes in 0.4.1 (two in the engine, two for Android) have only been tested automatically.
+> **Real devices:** test builds made shortly before 0.4.1 were checked on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads ([report](docs/WINDOWS_VALIDATION.md)), and on one Android 12 phone. The last fixes in 0.4.1 (three in the engine, two for Android) have only been tested automatically.
 
 ### Windows
 
