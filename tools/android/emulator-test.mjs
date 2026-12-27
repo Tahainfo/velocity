@@ -149,6 +149,11 @@ async function call(cmd, args = {}) {
   const key = `r${++calls}`;
   const start = `((window.__r ??= {}).${key} = "waiting", window.__TAURI_INTERNALS__.invoke("velocity", ${JSON.stringify({ cmd, args })}).then(
     (ok) => (window.__r.${key} = JSON.stringify({ ok })), (e) => (window.__r.${key} = JSON.stringify({ error: e.code + ": " + (e.message ?? e) }))), 1)`;
+  const askAgain = () => {
+    console.log(`Android replaced the window during ${cmd}`);
+    if (!READS.has(cmd)) throw new Error(`${cmd}: Android replaced the window`);
+    return call(cmd, args);
+  };
   await evaluate(start, 10_000);
   let look = Date.now() + 5_000;
   for (const end = Date.now() + 100_000; Date.now() < end; ) {
@@ -158,17 +163,17 @@ async function call(cmd, args = {}) {
     if (Date.now() > look) {
       look = Date.now() + 5_000;
       if (await replaced()) {
-        console.log(`Android replaced the window during ${cmd}`);
         await attach();
-        if (!READS.has(cmd)) throw new Error(`${cmd}: Android replaced the window`);
-        return call(cmd, args);
+        return askAgain();
       }
     }
     try {
       r = await evaluate(`(() => { const r = window.__r?.${key} ?? "gone"; if (r !== "waiting") delete window.__r?.${key}; return r; })()`, 5000);
     } catch (e) {
       console.log(`debugging connection lost during ${cmd} (${e.message}), connecting again`);
+      const page = ws.url;
       await attach();
+      if (ws.url !== page) return askAgain();
       continue;
     }
     if (r === "waiting") {
@@ -197,6 +202,15 @@ const done = (test, ms) =>
     },
     ms,
   );
+/** Other apps find a file only when Android's media library knows it, with its size. */
+const inLibrary = async (name, size) => {
+  const rows = () => sh("content query --uri content://media/external/file --projection _data:_size").split("\n").filter((l) => l.includes(name));
+  try {
+    await until(name, () => rows().some((l) => new RegExp(`_size=${size}\\b`).test(l)), 20_000);
+  } catch {
+    throw new Error(`not in Android's media library with ${size} bytes: ${rows().join(" ") || "not listed"}`);
+  }
+};
 function pull(p) {
   const local = path.join(OUT, "pulled" + path.extname(p));
   adb("pull", p, local);
@@ -272,6 +286,7 @@ await step("file download typed into the app, over several connections, is intac
   if (!d.finalPath.startsWith(DIR)) throw new Error(d.finalPath);
   const want = sha(Buffer.from(await (await fetch(`${HOST}/file/30000000?seed=5`)).arrayBuffer()));
   if (sha(fs.readFileSync(pull(d.finalPath))) !== want) throw new Error("content differs");
+  await inLibrary("fixture-5-30000000", 30_000_000);
   return `30 MB, sha256 equal, ${live?.activeConnections} connections while running`;
 });
 
@@ -326,9 +341,7 @@ await step("download goes on after swiping the app away; the app opens again", a
   if (e.state !== "completed") throw new Error(`state ${e.state}`);
   const want = sha(Buffer.from(await (await fetch(`${HOST}/file/40000000?seed=7`)).arrayBuffer()));
   if (sha(fs.readFileSync(pull(e.finalPath))) !== want) throw new Error("content differs");
-  // other apps find it only when Android's media library knows it, with its size
-  await until("the file in Android's media library", () =>
-    /_size=40000000\b/.test(sh(`content query --uri content://media/external/file --projection _data:_size | grep fixture-7-40000000 || true`)), 20_000);
+  await inLibrary("fixture-7-40000000", 40_000_000);
   return `40 MB, sha256 equal, finished without a window in the same process (${before})`;
 });
 

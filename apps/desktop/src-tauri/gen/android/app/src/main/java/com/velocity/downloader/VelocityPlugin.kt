@@ -7,7 +7,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaScannerConnection
 import android.os.Build
 import android.webkit.MimeTypeMap
 import androidx.appcompat.app.AppCompatActivity
@@ -103,8 +102,7 @@ class VelocityPlugin(private var activity: Activity) : Plugin(activity) {
 
   @Command
   fun scan(invoke: Invoke) {
-    val path = File(invoke.parseArgs(ScanArgs::class.java).path).canonicalPath
-    MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
+    addToLibrary(context, invoke.parseArgs(ScanArgs::class.java).path)
     invoke.resolve()
   }
 

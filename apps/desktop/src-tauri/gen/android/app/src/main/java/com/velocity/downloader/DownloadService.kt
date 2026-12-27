@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -15,6 +16,11 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import org.json.JSONObject
+import java.io.File
+
+/** Makes a finished file appear in the gallery and music apps. */
+fun addToLibrary(context: Context, path: String) =
+  MediaScannerConnection.scanFile(context.applicationContext, arrayOf(File(path).canonicalPath), null, null)
 
 /**
  * Keeps the app running, with a notification, while something downloads. It asks
@@ -28,7 +34,7 @@ class DownloadService : Service() {
   private var shown = ""
   private var nextNotice = NOTICES
 
-  /** JSON: { text, notices: [{ title, body }] }, see src/android.rs. */
+  /** JSON: { text, notices: [{ title, body }], files: [path] }, see src/android.rs. */
   private external fun poll(): String
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -69,6 +75,8 @@ class DownloadService : Service() {
         val n = notices.getJSONObject(i)
         if (!MainActivity.visible) finished(n.getString("title"), n.getString("body"))
       }
+      val files = state.getJSONArray("files")
+      for (i in 0 until files.length()) addToLibrary(this@DownloadService, files.getString(i))
       val text = state.getString("text")
       if (text.isEmpty()) {
         // not if a new download has started the service again in the meantime

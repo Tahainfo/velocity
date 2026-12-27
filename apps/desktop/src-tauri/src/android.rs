@@ -35,7 +35,9 @@ impl EventSink for AndroidSink {
         }
         if event == EV_CHANGED && payload["state"] == "completed" {
             if let Some(p) = payload["finalPath"].as_str() {
-                // make the file appear in the gallery and music apps
+                // Make the file appear in the gallery and music apps. Tauri can call
+                // Kotlin only while there is a window; the service needs none.
+                STATUS.lock().unwrap_or_else(|e| e.into_inner()).files.push(p.to_string());
                 call(&self.app, "scan", json!({ "path": p }));
             }
         }
@@ -123,6 +125,8 @@ struct Status {
     text: String,
     /// "Download complete" and similar, each handed over once.
     notices: Vec<Notice>,
+    /// Finished files that Android's media library must know, each handed over once.
+    files: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -131,7 +135,7 @@ struct Notice {
     body: String,
 }
 
-static STATUS: Mutex<Status> = Mutex::new(Status { text: String::new(), notices: Vec::new() });
+static STATUS: Mutex<Status> = Mutex::new(Status { text: String::new(), notices: Vec::new(), files: Vec::new() });
 
 /// `DownloadService.poll()` in Kotlin.
 #[no_mangle]
@@ -139,6 +143,7 @@ pub extern "system" fn Java_com_velocity_downloader_DownloadService_poll<'a>(env
     let mut s = STATUS.lock().unwrap_or_else(|e| e.into_inner());
     let json = serde_json::to_string(&*s).unwrap_or_default();
     s.notices.clear();
+    s.files.clear();
     env.new_string(json).unwrap_or_default()
 }
 
