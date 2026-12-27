@@ -8,9 +8,9 @@
 
 Rust engine · Tauri 2 + React interface · MIT licensed
 
-[Benchmarks](#benchmarks) · [Install](#install) · [Documentation](#documentation) · [Roadmap](docs/ROADMAP.md)
+[Screenshots](#screenshots) · [Benchmarks](#benchmarks) · [Install](#install) · [Documentation](#documentation) · [Roadmap](docs/ROADMAP.md)
 
-<img src="docs/screenshots/downloads.png" alt="VELOCITY downloads screen with several transfers in progress" width="860">
+<img src="docs/screenshots/dashboard.png" alt="VELOCITY dashboard on the desktop: 12.2 MB/s over 16 connections, with four downloads running" width="860">
 
 </div>
 
@@ -28,6 +28,22 @@ VELOCITY opens several connections, keeps adding more only while they make the d
 | Server says "too many requests" | – | Backs off automatically |
 | File changed on the server mid-download | Not always detected | Detected, download refused |
 | Video pages, HLS, DASH | Not supported | Format picker, audio-only, merge without re-encoding |
+
+## Screenshots
+
+### Windows
+
+| Downloads, light theme | Video: choose the quality |
+|---|---|
+| <img src="docs/screenshots/downloads-light.png" alt="Downloads screen in the light theme with four running and two finished downloads" width="420"> | <img src="docs/screenshots/extractor.png" alt="Video screen with a picture of the video and qualities from 480p to 2160p" width="420"> |
+
+### Android
+
+| Downloads | Light theme | Video |
+|---|---|---|
+| <img src="docs/screenshots/android-downloads.jpg" alt="Downloads screen on Android with one running download" width="270"> | <img src="docs/screenshots/android-light.jpg" alt="Dashboard on Android in the light theme with finished downloads" width="270"> | <img src="docs/screenshots/android-video.jpg" alt="Video screen on Android with a choice of qualities" width="270"> |
+
+The desktop pictures show the app's interface and engine with demo files from a local server, without the window frame. The Android pictures come from an automated test on an emulator.
 
 ## Benchmarks
 
@@ -61,6 +77,7 @@ Median time in seconds, lower is better. **Bold** is within 2 % of the fastest.
 
 - **Throttled servers are where a download manager pays off.** VELOCITY and aria2 both leave single-connection tools far behind.
 - **When your own line is the limit, every tool is about equal.** Nothing can go faster than a full line.
+- **Version 0.4.1 is faster where a server refuses more than 4 connections.** In a later run in the same lab, 25 MiB took the adaptive mode 4.83 s instead of 5.50 s. The table above was measured before that and compares all tools in one session.
 - **aria2 is faster than VELOCITY's adaptive mode on throttled servers.** It opens 16 connections at once, while VELOCITY starts at 2 and adds more as they prove useful. The fixed 8-connection mode nearly closes the gap.
 
 These numbers come from a controlled lab: a 2-core Linux VM and a local server that simulates each network, 5 to 10 runs per tool, every file checked with SHA-256. They are not measurements of live websites, where results depend on your line and the server. IDM, XDM and Motrix were not tested. The method, p95 values and raw data are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
@@ -89,9 +106,9 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 
 ## Install
 
-> **Status: 0.4.0, pre-release.** The automated tests run on Windows and Linux for every change. Version 0.1.0 was also validated on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads; version 0.2.0 was checked there with a real 7-video YouTube playlist. See the [validation report](docs/WINDOWS_VALIDATION.md).
+> **Status: 0.4.1, pre-release.** Every change is tested on Windows and Linux, and on Android 14 and 16 emulators.
 >
-> **Android:** new in 0.3.0. Every change is tested on Android 14 and 16 emulators. An earlier build was also tried on one real phone. See [VELOCITY on Android](docs/ANDROID.md).
+> **Real devices:** test builds made shortly before 0.4.1 were checked on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads ([report](docs/WINDOWS_VALIDATION.md)), and on one Android 12 phone. The last two engine fixes in 0.4.1 have only been tested automatically.
 
 ### Windows
 
@@ -130,6 +147,8 @@ cargo build --release -p velocity-benchmark
 ## Known limits
 
 - Tested on Windows 10 only. Windows 11 has not been tried.
+- On Android, 32-bit phones have not been tried, and YouTube is checked only by hand.
+- Some sites accept only browsers. The Windows version can open some of them that the Android version cannot.
 - Speeds varied widely between runs on the one real, slow line we tested.
 - Playlists list at most 500 items.
 - Subtitle download has not been validated.

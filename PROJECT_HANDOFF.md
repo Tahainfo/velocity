@@ -388,8 +388,8 @@ branch `android-impersonation`, code `21d8e4f`, and **not merged or released**.
 26 December that it works well. Asked again, they confirmed that the old downloads
 are still listed and that a YouTube link works.
 
-**Open:** the owner's yes to merge into `main`, which also brings the engine fix
-`b008eee` (section 6). A release needs a separate yes. If a
+**Merged and released as 0.4.1**: on 27 December the owner asked to publish it, for
+Windows and Android, if everything passed. A release needs a separate yes. If a
 site refuses the app again, compare with Termux first; `curl_cffi` for 64-bit ARM is
 the next step, and the exception for it is in `CLAUDE.md`.
 
