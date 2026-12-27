@@ -326,6 +326,9 @@ await step("download goes on after swiping the app away; the app opens again", a
   if (e.state !== "completed") throw new Error(`state ${e.state}`);
   const want = sha(Buffer.from(await (await fetch(`${HOST}/file/40000000?seed=7`)).arrayBuffer()));
   if (sha(fs.readFileSync(pull(e.finalPath))) !== want) throw new Error("content differs");
+  // other apps find it only when Android's media library knows it, with its size
+  await until("the file in Android's media library", () =>
+    /_size=40000000\b/.test(sh(`content query --uri content://media/external/file --projection _data:_size | grep fixture-7-40000000 || true`)), 20_000);
   return `40 MB, sha256 equal, finished without a window in the same process (${before})`;
 });
 
@@ -336,10 +339,12 @@ await step("Android replaces the window during a download, again and again", asy
   await call("add_download", { url: `${SRV}/file/60000000?seed=31&pool=window&pool_rate=2500000` });
   const mine = (d) => d.url.includes("pool=window");
   for (let i = 0; i < 12; i++) {
+    if (i) await attach(); // the page before is closed
     // many replies on their way at the moment of the change
     await evaluate(`(() => { for (let i = 0; i < 60; i++) window.__TAURI_INTERNALS__.invoke("velocity", { cmd: "list_downloads", args: {} }).catch(() => {}); return 1; })()`, 5000);
     sh(`settings put system font_scale ${i % 2 ? "1.0" : "1.15"}`);
-    await sleep(1200);
+    // the page of the old window can still be listed for a moment
+    await until("a new window", replaced, 20_000);
   }
   await attach();
   if ((await heading()) === "") throw new Error("empty page");

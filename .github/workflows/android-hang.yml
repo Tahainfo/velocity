@@ -9,7 +9,7 @@ permissions:
   contents: read
   actions: read
 env:
-  APK_RUN: "52056541825"
+  APK_RUN: "52126241248"
 jobs:
   search:
     name: ${{ matrix.mode }} API ${{ matrix.api }} ${{ matrix.app }}
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [recreate]
+        mode: [recreate, boot]
         api: [34, 36]
         app: [new]
     steps:
@@ -54,6 +54,6 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           disable-animations: true
-          script: node tools/android/hang-test.mjs app.apk 18090 ${{ matrix.mode }} 15
+          script: node tools/android/hang-test.mjs app.apk 18090 ${{ matrix.mode }} 45
       - if: always()
         run: for f in hang-*.png; do [ -e "$f" ] || continue; echo "PNG-BEGIN $f"; convert "$f" -resize 270x -quality 70 jpg:- | base64 -w 200; echo "PNG-END"; done
