@@ -388,8 +388,13 @@ branch `android-impersonation`, code `21d8e4f`, and **not merged or released**.
 26 December that it works well. Asked again, they confirmed that the old downloads
 are still listed and that a YouTube link works.
 
-**Merged and released as 0.4.1**: on 27 December the owner asked to publish it, for
-Windows and Android, if everything passed. A release needs a separate yes. If a
+**Merged into `main` as 0.4.1** on 27 December; the owner asked to publish it, for
+Windows and Android, if everything passed. It did, on `21c3473`: CI run 52046104580
+and Android run 52046104535. The Windows installer was built and started on
+`67558a7` (run 52043534182); only documents and pictures changed after that.
+**The release itself:** Claude's workspace may push branches but not tags (HTTP 403),
+so the owner creates `v0.4.1` on github.com. Check the releases page for its state;
+the tag then builds and attaches the files. A release needs a separate yes. If a
 site refuses the app again, compare with Termux first; `curl_cffi` for 64-bit ARM is
 the next step, and the exception for it is in `CLAUDE.md`.
 
