@@ -77,7 +77,7 @@ Median time in seconds, lower is better. **Bold** is within 2 % of the fastest.
 
 - **Throttled servers are where a download manager pays off.** VELOCITY and aria2 both leave single-connection tools far behind.
 - **When your own line is the limit, every tool is about equal.** Nothing can go faster than a full line.
-- **Version 0.4.1 (not published yet) is faster where a server refuses more than 4 connections.** In a later run in the same lab, 25 MiB took the adaptive mode 4.82 s instead of 5.46 s. The table above was measured before that and compares all tools in one session.
+- **Version 0.4.1 is faster where a server refuses more than 4 connections.** In a later run in the same lab, 25 MiB took the adaptive mode 4.82 s instead of 5.46 s. The table above was measured before that and compares all tools in one session.
 - **aria2 is faster than VELOCITY's adaptive mode on throttled servers.** It opens 16 connections at once, while VELOCITY starts at 2 and adds more as they prove useful. The fixed 8-connection mode nearly closes the gap.
 
 These numbers come from a controlled lab: a 2-core Linux VM and a local server that simulates each network, 5 to 10 runs per tool, every file checked with SHA-256. They are not measurements of live websites, where results depend on your line and the server. IDM, XDM and Motrix were not tested. The method, p95 values and raw data are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
@@ -106,7 +106,7 @@ These numbers come from a controlled lab: a 2-core Linux VM and a local server t
 
 ## Install
 
-> **Status: 0.4.0 is the newest published pre-release.** 0.4.1 is prepared but not published yet. Every change is tested on Windows and Linux, and on Android 14 and 16 emulators.
+> **Status: 0.4.1 is the newest published pre-release.** Every change is tested on Windows and Linux, and on Android 14 and 16 emulators.
 >
 > **Real devices:** test builds made shortly before 0.4.1 were checked on a Windows 10 PC with real HTTPS, YouTube, HLS and DASH downloads ([report](docs/WINDOWS_VALIDATION.md)), and on one Android 12 phone. The last fixes in 0.4.1 (three in the engine, two for Android) have only been tested automatically.
 

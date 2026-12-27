@@ -82,14 +82,12 @@ so the real interface is tested in a browser against the real engine. Details:
 ## 5. Git state
 
 - Branch `main`, equal to `origin/main`.
-- **Last verified code: `b0513d43349bb9a62538b1c377dd82c7a53e82b6`** ("Builds wait
-  and retry when a download server is busy"). The commits that add this handoff
-  change documents and one benchmark result only.
-- Published version **0.4.0**, tag `v0.4.0` = `269f548`, marked pre-release, 7
-  files (setup.exe, MSI, three APKs, two checksum lists). Earlier tags: 0.1.0,
-  0.2.0, 0.2.1, 0.3.0.
-- `b0513d4` is one commit after the tag and changes only build scripts.
-- Remote branches: `main`; `android-impersonation` (section "First task", not merged); `android` (at 0.4.0, part of `main`); `stress` and
+- Published version **0.4.1**, tag `v0.4.1` = `af758eb`, marked pre-release, 7 files
+  (setup.exe, MSI, three APKs, two checksum lists), published on 27 December 2026.
+  Both release builds and all four Android runs passed on the tag (52159010176,
+  52159010178); the files were downloaded and match their checksums. Later commits
+  change documents only. Earlier tags: 0.1.0, 0.2.0, 0.2.1, 0.3.0, 0.4.0.
+- Remote branches: `main`; `android-impersonation` (part of `main`); `android` (at 0.4.0, part of `main`); `stress` and
   `diag/windows-paths` (old experiments, kept; the owner may delete them).
 - The workspace of the previous session holds two stashes from 19 and 20 December.
   They are earlier drafts of work that is committed. They are not on GitHub.
@@ -305,10 +303,10 @@ YouTube was discussed, not started. The Play Store's rules do not fit the full a
 
 ## 9. Priorities, in order
 
-1. The 403 on Android (section 7, item 1): fixed on a branch and confirmed on the
-   owner's phone; waits for the yes to merge.
-2. Full Windows validation of 0.4.0 with `validate.ps1` on a real PC.
-3. The lost second on servers that refuse more than 4 connections.
+1. Check the published 0.4.1 on the owner's PC and phone (see the end).
+2. Done in 0.4.1: the 403 on Android, and the lost second on servers that refuse more
+   than 4 connections.
+3. Done: Windows validation of 0.4.0.
 4. Real downloads: VELOCITY and curl back to back on the owner's line, at least 5
    rounds, on two or more public files with published checksums.
 5. Benchmarks against IDM, XDM and Motrix on Windows, or a written reason why a
@@ -423,28 +421,19 @@ app can be updated.
 
 ## NEXT SESSION — IMMEDIATE ACTION PLAN
 
-### First task: merge the new Android Python
+### First task: check the published 0.4.1 on real devices
 
-**State.** The cause of the 403 is proven (section 7, item 1). The owner chose the
-newer Python without `curl_cffi` on 26 December. It is built and tested on the
-branch `android-impersonation`, code `21d8e4f`, and **not merged or released**.
+0.4.1 is published. Its last five fixes ran only in tests, on emulators and on
+GitHub's Windows machines. Ask the owner to install it over the old version:
 
-**Phone check.** The owner installed the test APK (run 52013234736) and reported on
-26 December that it works well. Asked again, they confirmed that the old downloads
-are still listed and that a YouTube link works.
+- **Phone:** old downloads still listed; start a large download, change Android's font
+  size a few times, the app must stay usable; swipe the app away during a download,
+  the finished file must appear in the gallery or file manager.
+- **PC:** old downloads and settings still there; pause and resume a large download;
+  by eye the light theme, its title bar and the icon in the taskbar.
 
-**Merged into `main` as 0.4.1** on 27 December; the owner asked to publish it, for
-Windows and Android, if everything passed. All passed on `0411e45`: CI twice (run
-52055094965), the Windows installer built, installed and started (run 52055093908),
-and all four Android runs (run 52055094981). Only this document changed after that.
-The first Android run on `main` (52056541825) then failed twice. The cause was a real
-freeze, now found and fixed (section 7, item 5); the owner had asked for that before
-publishing. Checks on `main` then showed the slow disk fault (section 7, item 6), also
-fixed. With all fixes, on `13ad92d`: CI and all four Android runs passed. For `main`,
-see the runs of its last commit on GitHub.
-Claude's workspace may push branches but not tags (HTTP 403): the owner creates the
-pre-release `v0.4.1` on github.com; the tag then builds and attaches the files. After
-that, change the status line in `README.md`.
+Claude's workspace may push branches but not tags (HTTP 403): the owner publishes on
+github.com, the tag then builds and attaches the files.
 
 No 32-bit phone has run it. Do not imitate a browser in other ways, for example with
 a false `User-Agent`.
@@ -473,7 +462,7 @@ The test `refused_connections_leave_and_working_ones_stay` failed before the fix
 late refusals (`refuse_spread_ms` of the test server) it also failed after the first
 fix, every time; now it passes, also 25 of 25 times with the processor overloaded.
 
-### Then: real lines and competitors
+### Next task: real lines and competitors
 
 - Back to back on the owner's PC: VELOCITY adaptive, VELOCITY with 8 connections,
   curl, aria2; rotate the order; two or more public files that allow testing; at
