@@ -463,6 +463,26 @@ async fn truncated_partial_file_is_not_trusted() {
     assert_content(o.path.as_ref().unwrap(), 14, size);
 }
 
+/// Seen on Android: every byte was on disk, but the last save of the progress
+/// file was refused ("File exists"), and the finished download failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_complete_download_does_not_need_its_progress_file() {
+    let s = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    // a folder with the name of the progress file: it can never be saved
+    let blocked = dir.path().join("fixture-9-3000000.bin.velocity.json");
+    std::fs::create_dir(&blocked).unwrap();
+    let mut r = req(
+        s.url("/file/3000000?seed=9"),
+        dir.path(),
+        ConcurrencyMode::Fixed { n: 4 },
+    );
+    r.options.checkpoint_interval_ms = 20;
+    let out = engine().start(r).wait().await.unwrap();
+    assert_eq!(out.state, DownloadState::Completed);
+    assert_content(&out.path.unwrap(), 9, 3_000_000);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancel_removes_partial_files() {
     let s = server().await;

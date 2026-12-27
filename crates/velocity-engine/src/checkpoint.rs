@@ -58,11 +58,20 @@ pub fn load(path: &Path) -> Option<Checkpoint> {
 
 /// Atomically replace the checkpoint file (write temp, then rename).
 pub fn save(path: &Path, cp: &Checkpoint) -> io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, serde_json::to_vec(cp).map_err(io::Error::other)?)?;
-    std::fs::rename(&tmp, path)
+    let data = serde_json::to_vec(cp).map_err(io::Error::other)?;
+    let replace = |suffix: &str| {
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(suffix);
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, &data)
+            .and_then(|()| std::fs::rename(&tmp, path))
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&tmp);
+            })
+    };
+    // Android refuses a name that its media database still lists, although the
+    // file is gone. Another name works.
+    replace(".tmp").or_else(|_| replace(&format!(".{}.tmp", uuid::Uuid::new_v4())))
 }
 
 /// Decide what can be trusted from a checkpoint. Never trusts the checkpoint
@@ -140,6 +149,26 @@ mod tests {
             Reconciled::Resume(s) => assert_eq!(s.covered(), 800),
             r => panic!("{r:?}"),
         }
+    }
+
+    /// Android can refuse to create a file under a name that its media database
+    /// still lists, although the file is gone.
+    #[test]
+    fn saves_under_another_temporary_name_when_the_first_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.velocity.json");
+        std::fs::create_dir(dir.path().join("a.velocity.json.tmp")).unwrap();
+        let cp = Checkpoint {
+            version: 1,
+            url: "u".into(),
+            remote: remote("x"),
+            completed: RangeSet::new(),
+            updated_at_ms: 7,
+        };
+        save(&path, &cp).unwrap();
+        assert_eq!(load(&path).unwrap().updated_at_ms, 7);
+        // nothing else is left behind
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]

@@ -729,7 +729,14 @@ impl Job {
         let source_changed = matches!(fatal, Some(VelocityError::SourceChanged));
         if ranged && !source_changed {
             let cp = make_checkpoint(&self.req.url, &remote, written.clone());
-            checkpoint::save(&paths.checkpoint, &cp)?;
+            if let Err(e) = checkpoint::save(&paths.checkpoint, &cp) {
+                // Every byte is on disk: the file is only to be verified and
+                // renamed. After another error, that one is the reason to report.
+                if fatal.is_none() && !reason_complete(&written, total) {
+                    return Err(e.into());
+                }
+                tracing::warn!(error = %e, "progress file not saved");
+            }
         }
         if let Some(e) = fatal {
             if source_changed {
