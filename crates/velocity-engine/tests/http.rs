@@ -298,11 +298,13 @@ async fn inspection_retries_are_counted() {
 /// that were downloading left instead.
 #[tokio::test(flavor = "multi_thread")]
 async fn refused_connections_leave_and_working_ones_stay() {
-    let s = server().await;
-    for round in 0..3 {
+    // refusals at the same time, and one after the other: a connection that is
+    // downloading must not leave while refusals are still on their way
+    for spread in [0, 0, 20, 60] {
+        let s = server().await;
         let dir = tempfile::tempdir().unwrap();
         let url = format!(
-            "/file/12000000?seed=8&pool=refuse{round}&max_conns=4&rate=1500000&latency_ms=30"
+            "/file/12000000?seed=8&max_conns=4&rate=1500000&latency_ms=30&refuse_spread_ms={spread}"
         );
         let mode = ConcurrencyMode::Adaptive { min: 2, max: 16 };
         let o = engine()
@@ -313,7 +315,7 @@ async fn refused_connections_leave_and_working_ones_stay() {
         assert_content(&o.path.unwrap(), 8, 12_000_000);
         assert!(o.max_connections_used > 4, "the limit was never reached");
         // counted when a refused connection keeps its place and waits
-        assert_eq!(o.retries, 0, "{:?}", o.decisions);
+        assert_eq!(o.retries, 0, "spread {spread} ms: {:?}", o.decisions);
     }
 }
 

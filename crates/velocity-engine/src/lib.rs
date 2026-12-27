@@ -297,6 +297,8 @@ struct Ctx {
     stop: watch::Sender<bool>,
     live: AtomicUsize,
     target: AtomicUsize,
+    /// live workers whose request the server has not accepted yet
+    waiting: AtomicUsize,
     fetched: AtomicU64,
     /// Bytes received from the network (before the disk writer). Used for
     /// rates: `fetched` only moves when a worker flushes its buffer, which on
@@ -317,11 +319,12 @@ struct Ctx {
 
 impl Ctx {
     /// Atomically give up this worker's slot if there are more live workers
-    /// than the controller wants.
-    fn try_retire(&self) -> bool {
+    /// than the controller wants. `others` is how many workers can leave
+    /// instead and should.
+    fn try_retire(&self, others: usize) -> bool {
         let mut n = self.live.load(Acquire);
         loop {
-            if n <= self.target.load(Acquire) {
+            if n.saturating_sub(others) <= self.target.load(Acquire) {
                 return false;
             }
             match self.live.compare_exchange(n, n - 1, AcqRel, Acquire) {
@@ -329,6 +332,35 @@ impl Ctx {
                 Err(x) => n = x,
             }
         }
+    }
+}
+
+/// Counts a worker while the server has not accepted its request. When the
+/// target drops, these leave first: a refusal may still be on its way, and a
+/// connection that is downloading is worth more than one that may be refused.
+struct Waiting<'a> {
+    ctx: &'a Ctx,
+    on: bool,
+}
+
+impl<'a> Waiting<'a> {
+    fn new(ctx: &'a Ctx) -> Self {
+        Self { ctx, on: false }
+    }
+
+    fn set(&mut self, on: bool) {
+        if on && !self.on {
+            self.ctx.waiting.fetch_add(1, AcqRel);
+        } else if !on && self.on {
+            self.ctx.waiting.fetch_sub(1, AcqRel);
+        }
+        self.on = on;
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.set(false);
     }
 }
 
@@ -489,6 +521,7 @@ impl Job {
             stop: stop_tx,
             live: AtomicUsize::new(0),
             target: AtomicUsize::new(1),
+            waiting: AtomicUsize::new(0),
             fetched: AtomicU64::new(0),
             received: AtomicU64::new(0),
             retries: AtomicU64::new(inspect_retries),
@@ -933,13 +966,20 @@ async fn segment(
 ) -> Result<SegEnd, VelocityError> {
     let policy = &ctx.opts.retry;
     let mut attempts = 0u32;
+    let mut waiting = Waiting::new(ctx);
     loop {
+        waiting.set(true);
+        // others count on this worker to leave if there are too many
+        if attempts > 0 && ctx.try_retire(0) {
+            ctx.pool.lock().unwrap().release(id);
+            return Ok(SegEnd::Retired);
+        }
         let a = ctx.pool.lock().unwrap().get(id).expect("claimed");
         if a.pos >= a.end {
             ctx.pool.lock().unwrap().finish(id);
             return Ok(SegEnd::Done);
         }
-        match stream_once(ctx, id, a.pos, stop).await {
+        match stream_once(ctx, id, a.pos, stop, &mut waiting).await {
             Ok(SegEnd::Done) => {
                 ctx.pool.lock().unwrap().finish(id);
                 return Ok(SegEnd::Done);
@@ -966,10 +1006,10 @@ async fn segment(
                         ctx.wake.notify_one();
                         // The target may already be lower, after another refusal: then
                         // leave at once, or a working connection leaves instead.
-                        let mut surplus = ctx.try_retire();
+                        let mut surplus = ctx.try_retire(0);
                         if !surplus {
                             let _ = tokio::time::timeout(Duration::from_millis(300), changed).await;
-                            surplus = ctx.try_retire();
+                            surplus = ctx.try_retire(0);
                         }
                         if surplus {
                             ctx.pool.lock().unwrap().release(id);
@@ -1046,6 +1086,7 @@ async fn stream_once(
     id: u64,
     start: u64,
     stop: &mut watch::Receiver<bool>,
+    waiting: &mut Waiting<'_>,
 ) -> Result<SegEnd, StreamErr> {
     let read_timeout = Duration::from_millis(ctx.opts.read_timeout_ms);
     // The inspection response is already open at byte 0: use it (saves a
@@ -1132,6 +1173,7 @@ async fn stream_once(
         skip = start; // server cannot seek: re-read and discard what we already have
     }
 
+    waiting.set(false); // accepted
     let wb = ctx.opts.write_buffer_bytes.max(16 * 1024);
     let mut buf = BytesMut::with_capacity(wb);
     let mut last_flush = Instant::now();
@@ -1193,7 +1235,7 @@ async fn stream_once(
                         return Ok(SegEnd::Done);
                     }
                     progressed = true;
-                    if ctx.try_retire() {
+                    if ctx.try_retire(ctx.waiting.load(Acquire)) {
                         return Ok(SegEnd::Retired);
                     }
                 }

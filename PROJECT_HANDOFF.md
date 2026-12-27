@@ -226,8 +226,11 @@ Same picture as on 20 December: no change for better or worse since then.
    Traced on 27 December, the same in 3 of 3 runs: of 4 refused connections, 2 were
    refused after the target had already dropped, waited for a change that had already
    happened, and kept their places. So 2 connections that were downloading left, and
-   only 2 of 4 worked for about 1.3 s. A refused connection now first checks whether
-   it is surplus. Median 5.50 to 4.83 s, needless retries 2 to 0.
+   only 2 of 4 worked for about 1.3 s. A first fix, that a refused connection checks
+   at once whether it is surplus, was not enough: CI on `766de71` failed on Windows,
+   where a refusal arrived after a working connection had left. Now a connection that
+   is downloading leaves only if those still waiting for an answer cannot cover the
+   reduction (`Waiting` in `lib.rs`). Median 5.46 to 4.82 s, needless retries 2 to 0.
 3. **Adaptive mode on throttled servers** is 40 % slower than aria2: it needs
    about 1.5 s to climb. A design choice, see section 3.
 4. **Android: a video that finishes while no window is open may be missing from the
@@ -416,12 +419,14 @@ seconds, no failed run:
 
 | Case | Runs each | Adaptive, before / after | Fixed 8, before / after |
 |---|--:|--:|--:|
-| Refuses more than 4 connections | 12 | 5.50 / **4.83** | 4.74 / 4.69 |
-| 12 Mbit/s per connection | 12 | 3.04 / 3.05 | 2.29 / 2.30 |
-| 50 MiB on 100 Mbit/s | 20 | 4.22 / 4.22 | 4.25 / 4.26 |
-| Dropped connections and errors | 12 | 4.21 / 4.22 | 4.29 / 4.28 |
+| Refuses more than 4 connections | 12 | 5.46 / **4.82** | 4.71 / 4.69 |
+| 12 Mbit/s per connection | 12 | 3.03 / 3.04 | 2.29 / 2.29 |
+| 50 MiB on 100 Mbit/s | 20 | 4.21 / 4.21 | 4.25 / 4.25 |
+| Dropped connections and errors | 12 | 4.23 / 4.22 | 4.40 / 4.26 |
 
-The test `refused_connections_leave_and_working_ones_stay` failed before the fix.
+The test `refused_connections_leave_and_working_ones_stay` failed before the fix. With
+late refusals (`refuse_spread_ms` of the test server) it also failed after the first
+fix, every time; now it passes, also 25 of 25 times with the processor overloaded.
 
 ### Then: real lines and competitors
 

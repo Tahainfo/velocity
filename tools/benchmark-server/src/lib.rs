@@ -13,6 +13,7 @@
 //! | `ranges=0`    | ignore `Range`, no `Accept-Ranges`                                |
 //! | `no_length=1` | chunked body without `Content-Length` (implies ranges=0)          |
 //! | `max_conns`   | concurrent body streams allowed per pool; extra → 429             |
+//! | `refuse_spread_ms` | each 429 comes this much later than the one before           |
 //! | `err_rate`    | probability of a 500 response                                     |
 //! | `err_times`   | the first N requests of this pool get a 500                       |
 //! | `cut_rate`    | probability a body is cut mid-way                                 |
@@ -381,7 +382,11 @@ async fn serve_file(
     let slot = Slot::reserve(pool.active.clone());
     if let Some(max) = qnum(q, "max_conns") {
         if slot.prev >= max as usize {
-            st.stats.rejected_429.fetch_add(1, Relaxed);
+            let before = st.stats.rejected_429.fetch_add(1, Relaxed);
+            drop(slot);
+            if let Some(ms) = qnum(q, "refuse_spread_ms") {
+                tokio::time::sleep(Duration::from_millis(ms as u64 * before)).await;
+            }
             let mut r = full(StatusCode::TOO_MANY_REQUESTS, "too many connections");
             r.headers_mut()
                 .insert(header::RETRY_AFTER, "1".parse().unwrap());
