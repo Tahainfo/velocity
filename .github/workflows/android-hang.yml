@@ -1,0 +1,62 @@
+# Looks for a rare stop of the Android app, see tools/android/hang-test.mjs.
+# Runs only when that test changes. Uses APKs that an earlier run built.
+name: Android hang search
+on:
+  push:
+    branches: ["android-*"]
+    paths: [tools/android/hang-test.mjs, .github/workflows/android-hang.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  APK_RUN: "52056541825"
+jobs:
+  search:
+    name: ${{ matrix.mode }} API ${{ matrix.api }} ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, boot, download]
+        api: [34, 36]
+        app: [new]
+        include:
+          - { mode: picture, api: 34, app: new }
+          - { mode: picture, api: 34, app: published }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: velocity-android
+          path: apks
+          run-id: ${{ env.APK_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          ls apks
+          cp apks/test-debug-x86_64.apk app.apk
+          if [ "${{ matrix.mode }}" = picture ]; then cp apks/VELOCITY_*_android_x86_64.apk app.apk; fi
+          if [ "${{ matrix.app }}" = published ]; then
+            curl -fsSL --retry 5 -o app.apk https://github.com/Tahainfo/velocity/releases/download/v0.4.0/VELOCITY_0.4.0_android_x86_64.apk
+            echo "843f484da6e2d3109fe70d13847dd4cffc1056b0f9f8a4b065871cf85933a40b  app.apk" | sha256sum -c
+          fi
+          chmod +x apks/velocity-bench-server
+          nohup ./apks/velocity-bench-server --addr 0.0.0.0:18090 > server.log 2>&1 &
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: true
+          script: node tools/android/hang-test.mjs app.apk 18090 ${{ matrix.mode }} 45
+      - if: always()
+        run: for f in hang-*.png; do [ -e "$f" ] || continue; echo "PNG-BEGIN $f"; convert "$f" -resize 270x -quality 70 jpg:- | base64 -w 200; echo "PNG-END"; done
