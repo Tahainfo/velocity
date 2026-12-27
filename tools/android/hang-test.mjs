@@ -115,7 +115,7 @@ if (mode === "download") {
   let page;
   for (const end = Date.now() + 60_000; !page && Date.now() < end; await sleep(500)) page = await connect().catch(() => null);
   const s = JSON.parse(await ask(page, "get_settings"));
-  await ask(page, "set_settings", { settings: { ...s, allowPrivateNetwork: true } });
+  await ask(page, "save_settings", { settings: { ...s, allowPrivateNetwork: true } });
 }
 while (Date.now() < END) {
   n++;
