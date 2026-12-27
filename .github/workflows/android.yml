@@ -191,6 +191,10 @@ jobs:
           convert 01-home.png -crop x260+0+0 +repage a.png; convert 0*-launcher.png -crop x260+0+0 +repage b.png
           convert a.png b.png -append -resize 800x -quality 70 bars.jpg; rm a.png b.png
           echo "BARS-BEGIN"; base64 -w 200 bars.jpg; echo "BARS-END"
+          for n in downloading light video; do
+            convert *-$n.png -resize 540x -quality 85 one.jpg
+            echo "IMAGE-BEGIN $n"; base64 -w 200 one.jpg; echo "IMAGE-END $n"
+          done; rm one.jpg
           echo "SHEET-BEGIN"; base64 -w 200 sheet.jpg; echo "SHEET-END"
       - uses: actions/upload-artifact@v4
         if: always()

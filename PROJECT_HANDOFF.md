@@ -222,13 +222,12 @@ Same picture as on 20 December: no change for better or worse since then.
      error code is now `browser_only`; the phone then names the Windows version.
    - Before that, `classify_stderr` turned 410 into `Unavailable`, so this
      refusal could be shown as a removed video.
-2. **Adaptive mode on servers that refuse more than 4 connections** is 18 % slower
-   than aria2 and 23 % slower than fixed 8. Trace of two runs today: 2 connections
-   until 0.66 s, 4 until about 1.2 s, then 8, refused within 35 ms, back to 4 until
-   the end at 5.8 s. Four full connections from 1.2 s on would finish at about
-   4.8 s. So about one second is lost **after** going back to 4, as if only three
-   were working. Suspected: a refused worker waits in its retry delay, or left and
-   was not replaced. Calculated from the trace; the code has not been debugged.
+2. **Adaptive mode on servers that refuse more than 4 connections: fixed in 0.4.1.**
+   Traced on 27 December, the same in 3 of 3 runs: of 4 refused connections, 2 were
+   refused after the target had already dropped, waited for a change that had already
+   happened, and kept their places. So 2 connections that were downloading left, and
+   only 2 of 4 worked for about 1.3 s. A refused connection now first checks whether
+   it is surplus. Median 5.50 to 4.83 s, needless retries 2 to 0.
 3. **Adaptive mode on throttled servers** is 40 % slower than aria2: it needs
    about 1.5 s to climb. A design choice, see section 3.
 4. **Android: a video that finishes while no window is open may be missing from the
@@ -405,19 +404,19 @@ taskbar, and the history from before. The
 speed test needs a server that this network reaches; proof.ovh.net failed in every
 run. Solve that in the comparison with curl.
 
-### Third task: the lost second on connection-limited servers
+### Third task: the lost second on connection-limited servers: done
 
-1. Log when each worker starts, is refused, waits, leaves and is replaced, using
-   `comp-conn-limited`. Confirm or reject the suspicion of section 7, item 2.
-2. Look at `on_rate_limited` and its caller in `velocity-engine/src/lib.rs`, how
-   workers leave above the target, and `Retry-After` in `velocity-core/src/retry.rs`.
-3. Change one thing. Compare with `b0513d4`, alternating, at least 10 runs each, on
-   `comp-conn-limited`, `comp-per-conn-capped`, `comp-home-100m`, `comp-unstable`.
+See section 7, item 2. Compared with the engine of `b0513d4`, alternating, medians in
+seconds, no failed run:
 
-Accept if the median is at most 5.0 s (today 5.80), refused requests do not
-increase (today about 3 per download), no other profile gets more than 2 % slower,
-and `backs_off_on_429` and all controller tests still pass unchanged. If it does
-not help, revert it and write that down.
+| Case | Runs each | Adaptive, before / after | Fixed 8, before / after |
+|---|--:|--:|--:|
+| Refuses more than 4 connections | 12 | 5.50 / **4.83** | 4.74 / 4.69 |
+| 12 Mbit/s per connection | 12 | 3.04 / 3.05 | 2.29 / 2.30 |
+| 50 MiB on 100 Mbit/s | 20 | 4.22 / 4.22 | 4.25 / 4.26 |
+| Dropped connections and errors | 12 | 4.21 / 4.22 | 4.29 / 4.28 |
+
+The test `refused_connections_leave_and_working_ones_stay` failed before the fix.
 
 ### Then: real lines and competitors
 
