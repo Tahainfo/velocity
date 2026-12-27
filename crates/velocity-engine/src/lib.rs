@@ -964,8 +964,14 @@ async fn segment(
                         changed.as_mut().enable();
                         ctx.rate_limited.fetch_add(1, AcqRel);
                         ctx.wake.notify_one();
-                        let _ = tokio::time::timeout(Duration::from_millis(300), changed).await;
-                        if ctx.try_retire() {
+                        // The target may already be lower, after another refusal: then
+                        // leave at once, or a working connection leaves instead.
+                        let mut surplus = ctx.try_retire();
+                        if !surplus {
+                            let _ = tokio::time::timeout(Duration::from_millis(300), changed).await;
+                            surplus = ctx.try_retire();
+                        }
+                        if surplus {
                             ctx.pool.lock().unwrap().release(id);
                             return Ok(SegEnd::Retired);
                         }

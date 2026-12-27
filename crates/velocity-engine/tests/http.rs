@@ -293,6 +293,30 @@ async fn inspection_retries_are_counted() {
     assert_eq!(o.retries, 2, "both failed inspection attempts are retries");
 }
 
+/// A server that takes only 4 connections: when more are refused, the refused
+/// ones must leave. They used to keep their places and wait, while connections
+/// that were downloading left instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_connections_leave_and_working_ones_stay() {
+    let s = server().await;
+    for round in 0..3 {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!(
+            "/file/12000000?seed=8&pool=refuse{round}&max_conns=4&rate=1500000&latency_ms=30"
+        );
+        let mode = ConcurrencyMode::Adaptive { min: 2, max: 16 };
+        let o = engine()
+            .start(req(s.url(&url), dir.path(), mode))
+            .wait()
+            .await
+            .unwrap();
+        assert_content(&o.path.unwrap(), 8, 12_000_000);
+        assert!(o.max_connections_used > 4, "the limit was never reached");
+        // counted when a refused connection keeps its place and waits
+        assert_eq!(o.retries, 0, "{:?}", o.decisions);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn backs_off_on_429() {
     let s = server().await;
