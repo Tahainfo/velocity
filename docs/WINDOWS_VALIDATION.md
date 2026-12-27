@@ -161,5 +161,8 @@ steps, 30 passed, 4 failed.
 - Start of the installed app: **fail, script error**. The script took the first
   program in the folder, which is `ffmpeg.exe` since 0.2.0 brought its own tools, so
   VELOCITY was installed but never started (its log has no entry). Fixed in
-  `62d7f13`; the step passes on a GitHub Windows runner (run 52026975714) and **was
-  not yet repeated on this PC**: `validate.ps1 -OnlyApp`.
+  `62d7f13`; the step passes on a GitHub Windows runner (run 52026975714) and on this
+  PC, repeated on 27 December with `validate.ps1 -OnlyApp`
+  (`validation/run-20261227-014749`): installed, started twice, window "VELOCITY",
+  database present, 28 to 35 MB for the app process. The installer was the one built
+  from `f50d5a3`.

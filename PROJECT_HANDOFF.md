@@ -108,7 +108,7 @@ so the real interface is tested in a browser against the real engine. Details:
 | CI on `b0513d4` | Rust on Windows and Linux, frontend, end to end, Windows shell: all passed | CI run 51711229541 |
 | Installer built, installed, started | passed on `b0513d4` and on the tag | CI runs 51711227476, 51705426883 |
 | Android, 4 emulator runs | all required checks passed on `b0513d4` and on the tag | CI runs 51711229519, 51705426936 |
-| `validate.ps1` on the owner's Windows 10 PC | 30 of 34 steps at `f50d5a3` (26 December): 0.4.0 with the branch. 2 Vimeo steps, the network, and an error in the script | [report](docs/WINDOWS_VALIDATION.md) |
+| `validate.ps1` on the owner's Windows 10 PC | 30 of 34 steps at `f50d5a3` (26 December): 0.4.0 with the branch. 2 Vimeo steps, the network, and an error in the script; the app step passed when repeated on 27 December | [report](docs/WINDOWS_VALIDATION.md) |
 
 ### Failed
 
@@ -121,8 +121,8 @@ so the real interface is tested in a browser against the real engine. Details:
 
 - The published 0.4.0 installer itself with `validate.ps1`; the run of 26 December
   built its own from the branch. The app's log shows that the owner uses 0.4.0.
-- On the owner's PC: starting the app after that run (`validate.ps1 -OnlyApp`), and by
-  eye the light theme with its title bar, the new icon and the history.
+- On the owner's PC, by eye: the light theme with its title bar, the new icon and the
+  history. The engine fix `b008eee` on that PC.
 - Windows 11, ARM Windows, a second Windows PC.
 - Android 7 to 13 and 15, and ARM processors in the automated tests.
 - YouTube in CI: it refuses the test machines.
@@ -399,15 +399,9 @@ a false `User-Agent`.
 
 ### Second task: Windows validation of 0.4.0
 
-The full run is done (26 December, section 6). Open on the PC, in the folder
-`velocity-new`, after `git pull`:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\windows\validate.ps1 -OnlyApp
-```
-
-Then by eye: the light theme and its title bar, the new icon in the taskbar, and the
-history from before. Add the result to `WINDOWS_VALIDATION.md` as it happened. The
+Done on 26 and 27 December (section 6): all steps pass except Vimeo and the speed
+test. Still open, by eye: the light theme and its title bar, the new icon in the
+taskbar, and the history from before. The
 speed test needs a server that this network reaches; proof.ovh.net failed in every
 run. Solve that in the comparison with curl.
 
